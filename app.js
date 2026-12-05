@@ -443,7 +443,7 @@ function drawChips(r) {
     }
     function pickCol(k) {
       var c = colOf(k); inc = toks.map(function (t, i) { return c.indexOf(i) >= 0 && isGood(t); });
-      colMode = false; colBtn.classList.remove('on'); paint(); toast('العمود ده بس: ' + inc.filter(Boolean).length + ' رقم');
+      colMode = false; colBtn.classList.remove('on'); paint(true); var nn = $('pSumNote'); nn.textContent = 'العمود ده بس. ' + nn.textContent;
     }
     toks.forEach(function (t, k) {
       var b = document.createElement('button'), tm = null, lp = false;
@@ -460,7 +460,7 @@ function drawChips(r) {
     });
     var colBtn = document.createElement('button');
     colBtn.className = 'chip'; colBtn.textContent = 'عمود واحد بس';
-    colBtn.onclick = function () { colMode = !colMode; colBtn.classList.toggle('on', colMode); if (colMode) toast('دوس على أي رقم في العمود'); };
+    colBtn.onclick = function () { colMode = !colMode; colBtn.classList.toggle('on', colMode); var nn = $('pSumNote'); if (colMode && nn) { nn.style.display = 'block'; nn.style.color = ''; nn.textContent = 'دوس على أي رقم، هيدخل عموده هو بس في الجمع.'; } };
     box.appendChild(colBtn);
     var sumBtn = document.createElement('button');
     sumBtn.className = 'chip';
