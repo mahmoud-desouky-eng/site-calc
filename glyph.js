@@ -405,6 +405,25 @@ function assemble(ink, W, H) {
       }
     });
 
+    /* رقم لوحده وسط حروف = غالبًا حرف متقريء غلط */
+    var words = [], cur = [];
+    items.forEach(function (it) {
+      if (cur.length && it.c.x0 - cur[cur.length - 1].c.x1 > 0.55 * lh) { words.push(cur); cur = []; }
+      cur.push(it);
+    });
+    if (cur.length) words.push(cur);
+    words.forEach(function (w) {
+      if (w.length < 3) return;
+      var d = 0, u = 0;
+      w.forEach(function (it) { if (isD(it.r.ch)) d++; else if (it.r.ch === '?') u++; });
+      if (d === 0 || d > u) return;
+      w.forEach(function (it, i) {
+        if (!isD(it.r.ch) || (it.r.conf || 0) >= 0.85) return;
+        var L = w[i - 1], R = w[i + 1];
+        if ((!L || L.r.ch === '?') && (!R || R.r.ch === '?')) { it.r.ch = '?'; it.r.conf = 0; }
+      });
+    });
+
     var s = '', prevX = null;
     items.forEach(function (it) {
       var c = it.c, r = it.r, w = it.w, h = it.h;
