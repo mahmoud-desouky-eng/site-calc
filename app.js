@@ -233,6 +233,7 @@ $('vType').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('
 
 /* ---------- الصورة: قراءة محلية بالكامل، شغالة من غير إنترنت ---------- */
 var ocrBusy = false, lastOcr = null;
+function pErr(m) { var e = $('pErr'); e.textContent = m; e.style.display = m ? 'block' : 'none'; }
 
 function loadImg(f) {
   return new Promise(function (res, rej) {
