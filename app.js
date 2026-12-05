@@ -231,86 +231,91 @@ $('vUse').onclick = function () { stopVoice(); close('shVoice'); };
 $('vGo').onclick = function () { var t = $('vType').value.trim(); if (!t) return; $('vHeard').textContent = '«' + t + '»'; applySpoken(t, true); };
 $('vType').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('vGo').click(); });
 
-/* ---------- الصورة (OCR على الجهاز) ---------- */
-var tessPromise = null, worker = null, ocrBusy = false;
-function loadTess() {
-  if (window.Tesseract) return Promise.resolve();
-  if (tessPromise) return tessPromise;
-  tessPromise = new Promise(function (res, rej) {
-    var s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-    s.onload = res; s.onerror = function () { tessPromise = null; rej(new Error('net')); };
-    document.head.appendChild(s);
-  });
-  return tessPromise;
-}
-function prep(file) {
-  return new Promise(function (resolve, reject) {
-    var url = URL.createObjectURL(file), img = new Image();
-    img.onload = function () {
-      var max = 1900, min = 1100, w = img.naturalWidth, h = img.naturalHeight, sc = 1;
-      var big = Math.max(w, h);
-      if (big > max) sc = max / big; else if (big < min) sc = Math.min(3, min / big);
-      var cv = document.createElement('canvas'); cv.width = Math.round(w * sc); cv.height = Math.round(h * sc);
-      var cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height);
-      var d = cx.getImageData(0, 0, cv.width, cv.height), p = d.data, hist = new Array(256).fill(0), i;
-      for (i = 0; i < p.length; i += 4) { var g = (p[i] * 0.299 + p[i + 1] * 0.587 + p[i + 2] * 0.114) | 0; p[i] = g; hist[g]++; }
-      var tot = cv.width * cv.height, lo = 0, hi = 255, acc = 0;
-      for (i = 0; i < 256; i++) { acc += hist[i]; if (acc > tot * 0.01) { lo = i; break; } }
-      acc = 0; for (i = 255; i >= 0; i--) { acc += hist[i]; if (acc > tot * 0.01) { hi = i; break; } }
-      if (hi - lo < 40) { lo = 0; hi = 255; }
-      var rng = hi - lo, dark = 0;
-      for (i = 0; i < p.length; i += 4) { var v = Math.max(0, Math.min(255, ((p[i] - lo) * 255 / rng) | 0)); p[i] = p[i + 1] = p[i + 2] = v; dark += v; }
-      if (dark / tot < 100) for (i = 0; i < p.length; i += 4) { p[i] = p[i + 1] = p[i + 2] = 255 - p[i]; } /* خلفية غامقة */
-      cx.putImageData(d, 0, 0);
-      URL.revokeObjectURL(url);
-      cv.toBlob(function (b) { b ? resolve({ blob: b, cv: cv }) : reject(new Error('blob')); }, 'image/png');
-    };
-    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('img')); };
-    img.src = url;
+/* ---------- الصورة: قراءة محلية بالكامل، شغالة من غير إنترنت ---------- */
+var ocrBusy = false, lastOcr = null;
+
+function loadImg(f) {
+  return new Promise(function (res, rej) {
+    if (window.createImageBitmap) {
+      createImageBitmap(f, { imageOrientation: 'from-image' }).then(res, function () {
+        var u = URL.createObjectURL(f), im = new Image();
+        im.onload = function () { URL.revokeObjectURL(u); res(im); };
+        im.onerror = function () { URL.revokeObjectURL(u); rej(new Error('img')); };
+        im.src = u;
+      });
+      return;
+    }
+    var u2 = URL.createObjectURL(f), i2 = new Image();
+    i2.onload = function () { URL.revokeObjectURL(u2); res(i2); };
+    i2.onerror = function () { URL.revokeObjectURL(u2); rej(new Error('img')); };
+    i2.src = u2;
   });
 }
-function pErr(m) { var e = $('pErr'); e.textContent = m; e.style.display = m ? 'block' : 'none'; }
-function ocrBlob(blob, onProg) {
-  return loadTess().then(function () {
-    if (worker) return worker;
-    return Tesseract.createWorker('eng', 1, { logger: function (m) { if (onProg && m.progress != null) onProg(m); } }).then(function (w) { worker = w; return w; });
-  }).then(function (w) {
-    return w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1', tessedit_char_whitelist: '0123456789.,+-*/()=xX×÷%' }).then(function () { return w.recognize(blob); });
-  }).then(function (r) { return r.data.text; });
-}
-window.__ocr = ocrBlob;
+
 function handleFile(f) {
   if (!f || ocrBusy) return;
   ocrBusy = true; pErr(''); $('pBox').style.display = 'none';
-  var pv = $('pPrev'); pv.src = URL.createObjectURL(f); pv.style.display = 'block';
-  $('pState').textContent = 'بجهّز الصورة...';
-  prep(f).then(function (pr) {
-    var g = null;
-    try { g = window.GlyphOCR ? GlyphOCR.readCanvas(pr.cv) : null; } catch (e) { g = null; }
-    window.__lastGlyph = g;
-    if (g && g.ok) { $('pState').textContent = 'قريت الأرقام العربية من الصورة'; return g.text; }
-    $('pState').textContent = 'بقرأ الأرقام... (أول مرة بتاخد وقت لأنه بيحمّل النموذج)';
-    return ocrBlob(pr.blob, function (m) { $('pState').textContent = (m.status === 'recognizing text' ? 'بقرأ الأرقام ' : 'بحمّل النموذج ') + Math.round(m.progress * 100) + '٪'; });
-  }).then(function (text) {
-    $('pState').textContent = 'خلصت القراءة. راجع اللي اتقرأ قبل الحساب.';
-    showOcr(text);
-  }).catch(function (e) {
+  $('pBin').style.display = 'none'; $('pWarn').style.display = 'none';
+  var pv = $('pPrev');
+  pv.src = URL.createObjectURL(f); pv.style.display = 'block';
+  $('pState').textContent = 'بقرا الصورة...';
+  loadImg(f).then(function (img) {
+    return new Promise(function (res) {
+      setTimeout(function () { res(window.GlyphOCR.readCanvas(img)); }, 40);
+    });
+  }).then(function (r) {
+    lastOcr = r;
+    if (!r.digits) {
+      $('pState').textContent = '';
+      pErr('مفيش أرقام واضحة في الصورة. قرّب الكاميرا من الأرقام وخلّي الإضاءة كويسة ومن غير ظل.');
+      return;
+    }
+    showOcr(r);
+  }).catch(function () {
     $('pState').textContent = '';
-    pErr(e && e.message === 'net' ? 'قراءة الصورة محتاجة إنترنت أول مرة لتحميل النموذج. اتصل بالنت وجرّب تاني.' : 'مقدرتش أقرأ الصورة. جرّب صورة أوضح وبإضاءة أحسن، أو اكتب العملية بنفسك.');
+    pErr('مقدرتش أقرا الصورة. جرّب صورة أوضح، أو اكتب العملية بنفسك.');
   }).then(function () { ocrBusy = false; });
 }
-function showOcr(text) {
+
+function showOcr(r) {
   $('pBox').style.display = 'block';
-  $('pText').value = text.trim();
-  var r = C.ocrToExpr(text);
-  $('pExpr').value = r.expr;
-  drawChips(text, r);
+  $('pText').value = r.text.trim();
+  var rr = C.ocrToExpr(r.text);
+  $('pExpr').value = rr.expr;
+  drawChips(r);
+  warnOcr(r);
+  if (r.ink) {
+    var cv = $('pBin'), cx = cv.getContext('2d');
+    cv.width = r.ink.width; cv.height = r.ink.height;
+    cx.drawImage(r.ink, 0, 0);
+    cv.style.display = 'block';
+  }
+  $('pState').textContent = 'خلصت القراءة. راجع الأرقام قبل الحساب.';
   updateP();
-  if (!r.expr) pErr('معرفتش ألاقي أرقام في الصورة. قرّب الصورة من الأرقام وخلّي الإضاءة كويسة.');
+  if (!rr.expr) pErr('لاقيت أرقام بس مش عملية واضحة. عدّل الخانة اللي فوق.');
 }
-function drawChips(text, r) {
+
+function warnOcr(r) {
+  var el = $('pWarn'), low = 0;
+  (r.glyphs || []).forEach(function (g) { if (g.ch === '?' || g.conf < 0.5) low++; });
+  if (!low) { el.style.display = 'none'; return; }
+  el.className = 'msg' + (low > 2 ? ' bad' : '');
+  el.textContent = 'في ' + low + ' علامة مش متأكد منها (بالأحمر تحت). دوس عليها تصححها قبل الحساب.';
+  el.style.display = 'block';
+}
+
+function drawChips(r) {
   var box = $('pChips'); box.innerHTML = '';
-  var nums = (C.ocrToExpr(text).expr.match(/\d+\.?\d*/g) || []);
+  (r.glyphs || []).forEach(function (g, i) {
+    var b = document.createElement('button');
+    b.className = 'chip' + (g.ch === '?' || g.conf < 0.5 ? ' bad' : '');
+    b.textContent = g.ch === '?' ? '؟' : g.ch;
+    b.setAttribute('data-i', i);
+    b.onclick = function () { cycleGlyph(i, b); };
+    b.oncontextmenu = function (e) { e.preventDefault(); fixGlyph(i, b); };
+    box.appendChild(b);
+  });
+  var nums = (C.ocrToExpr(r.text).expr.match(/\d+\.?\d*/g) || []);
   if (nums.length > 1) {
     [['جمع الكل', '+'], ['اضرب الكل', '*']].forEach(function (o) {
       var c = document.createElement('button'); c.className = 'chip'; c.textContent = o[0];
@@ -319,13 +324,51 @@ function drawChips(text, r) {
     });
   }
 }
+
+function setGlyph(i, btn, ch) {
+  var g = lastOcr && lastOcr.glyphs[i];
+  if (!g) return;
+  var txt = $('pText').value;
+  if (g.index >= 0 && g.index < txt.length) $('pText').value = txt.slice(0, g.index) + ch + txt.slice(g.index + 1);
+  btn.textContent = ch === '?' ? '؟' : ch;
+  btn.className = 'chip' + (ch === '?' ? ' bad' : '');
+  var rr = C.ocrToExpr($('pText').value);
+  $('pExpr').value = rr.expr;
+  updateP();
+}
+function cycleGlyph(i, btn) {
+  var g = lastOcr && lastOcr.glyphs[i];
+  if (!g) return;
+  var opts = [g.ch].concat(g.alts || [], ['؟']);
+  var seen = {}, list = [];
+  opts.forEach(function (o) { if (!seen[o]) { seen[o] = 1; list.push(o); } });
+  g.ci = ((g.ci || 0) + 1) % list.length;
+  setGlyph(i, btn, list[g.ci]);
+}
+function fixGlyph(i, btn) {
+  var g = lastOcr && lastOcr.glyphs[i];
+  if (!g) return;
+  var v = '';
+  try { v = window.prompt('الرقم أو العلامة الصح؟', g.ch === '?' ? '' : g.ch) || ''; } catch (e) { return; }
+  v = v.trim().slice(0, 1);
+  if (!v) return;
+  setGlyph(i, btn, v);
+}
+
 function updateP() {
   var e = $('pExpr').value, el = $('pRes');
   if (!e.trim()) { el.textContent = ''; return; }
   try { el.textContent = '= ' + fnum(tryEval(C.ocrToExpr(e).expr || e)); } catch (x) { el.textContent = x.message; }
 }
 $('pExpr').oninput = updateP;
-$('pText').oninput = function () { var r = C.ocrToExpr(this.value); $('pExpr').value = r.expr; drawChips(this.value, r); updateP(); };
+$('pText').oninput = function () {
+  lastOcr = null;
+  $('pChips').innerHTML = '';
+  $('pWarn').style.display = 'none';
+  var r = C.ocrToExpr(this.value);
+  $('pExpr').value = r.expr;
+  updateP();
+};
 $('pCam').onclick = function () { $('fCam').click(); };
 $('pGal').onclick = function () { $('fGal').click(); };
 $('fCam').onchange = function () { handleFile(this.files[0]); this.value = ''; };
