@@ -787,7 +787,9 @@ function guessRegion(src) {
         else if (hh < 0.5 * mh) { run.push(c); j++; }
         else break;
       }
-      if (tl.length >= 5) {
+      var seps = 0, rb = Math.max.apply(null, tl.map(function (c) { return c.y1; })), rt = Math.min.apply(null, tl.map(function (c) { return c.y0; }));
+      run.forEach(function (c) { if (tl.indexOf(c) < 0 && c.y0 >= rt + 0.5 * (rb - rt) && c.y1 <= rb + 0.35 * (rb - rt)) seps++; });
+      if (tl.length >= 5 && seps >= 1) {
         var r = { x0: 1e9, y0: 1e9, x1: -1, y1: -1, n: tl.length, lh: median(tl.map(hOf)) };
         run.forEach(function (c) { r.x0 = Math.min(r.x0, c.x0); r.x1 = Math.max(r.x1, c.x1); r.y0 = Math.min(r.y0, c.y0); r.y1 = Math.max(r.y1, c.y1); });
         runs.push(r);
@@ -805,7 +807,8 @@ function guessRegion(src) {
     });
   });
   var bx0 = 1e9, by0 = 1e9, bx1 = -1, by1 = -1, lh = best[0].lh;
-  var rows = runs.filter(function (b) { return Math.abs(b.lh - lh) < 0.25 * lh; });
+  var gx0 = Math.min.apply(null, best.map(function (b) { return b.y0; })) - 1.5 * lh, gx1 = Math.max.apply(null, best.map(function (b) { return b.y1; })) + 1.5 * lh;
+  var rows = runs.filter(function (b) { return Math.abs(b.lh - lh) < 0.25 * lh && b.y0 >= gx0 && b.y1 <= gx1; });
   if (rows.length >= best.length) best = rows;
   best.forEach(function (b) { bx0 = Math.min(bx0, b.x0); bx1 = Math.max(bx1, b.x1); by0 = Math.min(by0, b.y0); by1 = Math.max(by1, b.y1); });
   bx0 -= 0.7 * lh; bx1 += 0.7 * lh; by0 -= 0.6 * lh; by1 += 0.6 * lh;
