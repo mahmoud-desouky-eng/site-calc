@@ -83,6 +83,9 @@ main{flex:1;display:flex;flex-direction:column;min-height:0;padding:10px 12px ca
 .chips{display:flex;gap:7px;flex-wrap:wrap}
 .chip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:7px 13px;font-size:13.5px;color:var(--mut)}
 .chip.on{border-color:var(--am);color:var(--am);background:rgba(245,165,36,.12);font-weight:700}
+.chip.bad{border-color:rgba(239,91,91,.65);color:#ffb4b4;background:rgba(239,91,91,.1);font-weight:700}
+#pChips .chip{min-width:40px;font-size:17px;font-weight:700;padding:9px 12px}
+#pBin{width:100%;max-height:170px;object-fit:contain;border-radius:12px;border:1px solid var(--line);margin:10px 0;display:none;background:#fff}
 .prev{max-width:100%;max-height:200px;border-radius:12px;border:1px solid var(--line);display:none;margin:0 auto}
 .sw{display:flex;align-items:center;gap:10px;padding:6px 0}
 .sw span{flex:1;font-size:15px}
@@ -139,7 +142,9 @@ main{flex:1;display:flex;flex-direction:column;min-height:0;padding:10px 12px ca
     <input type="file" id="fCam" accept="image/*" capture="environment" hidden>
     <input type="file" id="fGal" accept="image/*" hidden>
     <img class="prev" id="pPrev" alt="">
-    <div class="hint" id="pState">صوّر الأرقام (فاتورة، كشف، عملية مكتوبة). بيقرأ الأرقام العربية المطبوعة (٠١٢٣) والإنجليزي المطبوعة، وبعدها تقدر تصلّح اللي اتقرأ قبل الحساب.</div>
+    <canvas id="pBin"></canvas>
+    <div class="hint" id="pState">صوّر الأرقام (فاتورة، كشف، عملية مكتوبة). بيقرأ المطبوع العربي (٠١٢٣) والإنجليزي (0123)، وشغال من غير إنترنت خالص من أول مرة. بعد القراءة تقدر تصلّح أي رقم قبل الحساب.</div>
+    <div class="msg" id="pWarn" style="display:none"></div>
     <div class="card" id="pBox" style="display:none">
       <span class="lbl">اللي اتقرأ من الصورة (عدّل لو فيه غلطة)</span>
       <textarea class="inp ltr" id="pText" rows="3" style="font-size:17px"></textarea>
@@ -191,7 +196,7 @@ main{flex:1;display:flex;flex-direction:column;min-height:0;padding:10px 12px ca
       <label class="sw"><span>نطق الناتج بصوت عالي بعد الحساب بالصوت</span><input type="checkbox" id="sSpeak"></label>
       <label class="sw"><span>اهتزاز خفيف عند الضغط</span><input type="checkbox" id="sVib"></label>
     </div>
-    <div class="msg">الحساب بالصوت بيحتاج إنترنت وإذن الميكروفون. قراءة الصورة بتحمّل نموذج القراءة أول مرة بس (حوالي ٨ ميجا)، وبعدها بتشتغل أسرع.</div>
+    <div class="msg">قراءة الصورة شغالة من غير إنترنت نهائي. الحساب بالصوت بس هو اللي بيحتاج إنترنت وإذن الميكروفون، لأن أندرويد بيبعت الصوت لسيرفرات جوجل.</div>
     <div class="suggest"><b>اقتراحات ممكن أضيفها:</b><br>١. حساب كميات الخرسانة والحديد (أعمدة، سقف، قواعد) بإدخال الأبعاد<br>٢. جمع قراءات الصور المتتالية في كشف واحد وتصديره<br>٣. نسبة الخصم والضريبة وتقسيم المبلغ على أفراد<br>٤. حاسبة مثلثات وزوايا للمساحة<br>قولّي أي واحد تحب وأضيفه.</div>
   </div>
 </section>
