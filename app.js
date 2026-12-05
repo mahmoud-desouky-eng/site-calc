@@ -473,6 +473,7 @@ $('pText').oninput = function () {
 $('pCam').onclick = function () { $('fCam').click(); };
 $('pGal').onclick = function () { $('fGal').click(); };
 $('fCam').onchange = function () { handleFile(this.files[0]); this.value = ''; };
+window.CalcPhoto = { load: handleFile };
 $('fGal').onchange = function () { handleFile(this.files[0]); this.value = ''; };
 $('pUse').onclick = function () {
   var e = $('pExpr').value; if (!e.trim()) return;
