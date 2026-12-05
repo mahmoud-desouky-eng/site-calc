@@ -1,6 +1,6 @@
 /* عامل الخدمة: بيخزّن التطبيق كله على الجهاز، فبيشتغل من غير إنترنت نهائي.
    ما فيش أي ملف بيتحمّل من سيرفر تاني، لا محرك قراءة ولا غيره. */
-const CACHE = 'calc-v7';
+const CACHE = 'calc-v8';
 const ASSETS = ['./', './index.html', './calc.js', './glyph.js', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {
@@ -21,7 +21,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;   /* مفيش اعتماد على أي سيرفر خارجي */
   e.respondWith(
-    fetch(req).then((res) => {
+    fetch(req, { cache: 'no-cache' }).then((res) => {
       if (res && res.ok) {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
