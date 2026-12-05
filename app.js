@@ -253,39 +253,98 @@ function loadImg(f) {
   });
 }
 
+var curImg = null, selRect = null;
+function pErrEmpty(r) {
+  $('pState').textContent = '';
+  pErr(r.note === 'small' || r.note === 'empty'
+    ? 'الصورة صغيرة أوي أو مش واضحة. قرّب الكاميرا واملأ الإطار بالأرقام، وخُد الصورة في نور من غير ظل.'
+    : 'مفيش أرقام واضحة في الصورة. قرّب الكاميرا من الأرقام وخلّي الإضاءة كويسة ومن غير ظل.');
+}
+function isGood(t) { return (t.conf || 0) >= 0.6 && !t.unsure && !t.text; }
+
 function handleFile(f) {
   if (!f || ocrBusy) return;
-  ocrBusy = true; pErr(''); $('pBox').style.display = 'none';
+  pErr(''); $('pBox').style.display = 'none';
   $('pBin').style.display = 'none'; $('pWarn').style.display = 'none';
-  var pv = $('pPrev');
-  pv.src = URL.createObjectURL(f); pv.style.display = 'block';
-  $('pState').textContent = 'بقرا الصورة...';
+  $('pState').textContent = 'بحمّل الصورة...';
   loadImg(f).then(function (img) {
-    return new Promise(function (res) {
-      setTimeout(function () { res(window.GlyphOCR.readCanvas(img)); }, 40);
-    });
+    curImg = img;
+    var cv = $('pFrame'), W = img.width, H = img.height;
+    cv.width = W; cv.height = H;
+    cv.getContext('2d').drawImage(img, 0, 0);
+    $('pSel').style.display = 'block';
+    var g = null;
+    try { g = window.GlyphOCR.guessRegion(img); } catch (e) { g = null; }
+    selRect = g ? { x: g.x, y: g.y, w: g.w, h: g.h } : { x: 0.05, y: 0.05, w: 0.9, h: 0.9 };
+    drawSel();
+    $('pState').textContent = g
+      ? 'ظبّط المربع على عمود الأرقام (اسحبه من جواه، وكبّره من الأركان)، وبعدين دوس «اقرأ المنطقة».'
+      : 'ظبّط المربع على الأرقام وبعدين دوس «اقرأ المنطقة»، أو دوس «اقرأ الصورة كلها».';
+  }).catch(function () {
+    pErr('مقدرتش أقرا الصورة. جرّب صورة أوضح، أو اكتب العملية بنفسك.');
+    $('pState').textContent = '';
+  });
+}
+
+function drawSel() {
+  var r = selRect, b = $('pRect');
+  b.style.left = (r.x * 100) + '%'; b.style.top = (r.y * 100) + '%';
+  b.style.width = (r.w * 100) + '%'; b.style.height = (r.h * 100) + '%';
+}
+(function () {
+  var wrap = $('pWrap'), drag = null;
+  function pt(e) { var bb = wrap.getBoundingClientRect(); return { x: (e.clientX - bb.left) / bb.width, y: (e.clientY - bb.top) / bb.height }; }
+  wrap.addEventListener('pointerdown', function (e) {
+    var h = e.target.getAttribute && e.target.getAttribute('data-h');
+    if (!h && e.target.id !== 'pRect') return;
+    drag = { mode: h || 'move', p: pt(e), r: { x: selRect.x, y: selRect.y, w: selRect.w, h: selRect.h } };
+    try { wrap.setPointerCapture(e.pointerId); } catch (x) {}
+    e.preventDefault();
+  });
+  wrap.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var p = pt(e), dx = p.x - drag.p.x, dy = p.y - drag.p.y, r = drag.r, M = 0.04;
+    var x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+    if (drag.mode === 'move') {
+      x0 = Math.max(0, Math.min(1 - r.w, r.x + dx)); y0 = Math.max(0, Math.min(1 - r.h, r.y + dy));
+      x1 = x0 + r.w; y1 = y0 + r.h;
+    } else {
+      if (drag.mode.indexOf('w') >= 0) x0 = Math.max(0, Math.min(x1 - M, x0 + dx));
+      if (drag.mode.indexOf('e') >= 0) x1 = Math.min(1, Math.max(x0 + M, x1 + dx));
+      if (drag.mode.indexOf('n') >= 0) y0 = Math.max(0, Math.min(y1 - M, y0 + dy));
+      if (drag.mode.indexOf('s') >= 0) y1 = Math.min(1, Math.max(y0 + M, y1 + dy));
+    }
+    selRect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    drawSel();
+  });
+  function up() { drag = null; }
+  wrap.addEventListener('pointerup', up); wrap.addEventListener('pointercancel', up);
+})();
+
+function runRead(rect) {
+  if (!curImg || ocrBusy) return;
+  ocrBusy = true; pErr(''); $('pBox').style.display = 'none';
+  $('pState').textContent = 'بقرا...';
+  new Promise(function (res) {
+    setTimeout(function () { res(window.GlyphOCR.readCanvas(curImg, rect)); }, 40);
   }).then(function (r) {
     lastOcr = r;
-    if (!r.digits) {
-      $('pState').textContent = '';
-      pErr(r.note === 'small' || r.note === 'empty'
-        ? 'الصورة صغيرة أوي أو مش واضحة. قرّب الكاميرا واملأ الإطار بالأرقام، وخُد الصورة في نور من غير ظل.'
-        : 'مفيش أرقام واضحة في الصورة. قرّب الكاميرا من الأرقام وخلّي الإضاءة كويسة ومن غير ظل.');
-      return;
-    }
+    if (!r.digits) { pErrEmpty(r); return; }
     showOcr(r);
   }).catch(function () {
     $('pState').textContent = '';
     pErr('مقدرتش أقرا الصورة. جرّب صورة أوضح، أو اكتب العملية بنفسك.');
   }).then(function () { ocrBusy = false; });
 }
+$('pReadSel').onclick = function () { runRead(selRect); };
+$('pReadAll').onclick = function () { runRead(null); };
 
 function showOcr(r) {
   $('pBox').style.display = 'block';
   $('pText').value = r.text.trim();
   var rr = C.ocrToExpr(r.text);
   var toks = (r.tokens || []).filter(function (t) { return /[0-9\u0660-\u0669]/.test(t.s); });
-  var good = toks.filter(function (t) { return (t.conf || 0) >= 0.6; });
+  var good = toks.filter(isGood);
   $('pExpr').value = toks.length ? good.map(function (t) { return numVal(t.s); }).join('+') : rr.expr;
   drawChips(r);
   warnOcr(r);
@@ -331,12 +390,13 @@ function drawChips(r) {
   if (toks.length) {
     var head = document.createElement('div');
     head.className = 'chipHead';
-    head.textContent = 'الأرقام اللي اتقريت — دوس على الرقم يتحسب:';
+    head.textContent = 'الأرقام اللي اتقريت — اللي عليه ؟ مش متأكد منه ومش بيدخل في «اجمع»:';
     box.appendChild(head);
     toks.forEach(function (t) {
       var b = document.createElement('button');
-      b.className = 'chip num' + ((t.conf || 0) < 0.6 ? ' bad' : '');
-      b.textContent = t.s;
+      b.className = 'chip num' + (!isGood(t) ? ' bad' : '');
+      if (!isGood(t)) b.textContent = '؟ ';
+      b.textContent = (b.textContent || '') + t.s;
       b.title = 'ثقة ' + Math.round((t.conf || 0) * 100) + '%';
       b.onclick = function () { addNum(t.s); };
       box.appendChild(b);
@@ -344,7 +404,7 @@ function drawChips(r) {
     var sumBtn = document.createElement('button');
     sumBtn.className = 'chip';
     sumBtn.textContent = 'اجمع كل الأرقام';
-    sumBtn.onclick = function () { $('pExpr').value = ''; toks.forEach(function (t) { addNum(t.s); }); };
+    sumBtn.onclick = function () { $('pExpr').value = ''; toks.filter(isGood).forEach(function (t) { addNum(t.s); }); };
     box.appendChild(sumBtn);
     if (!(r.glyphs || []).some(function (g) { return g.ch === '?'; })) return;
   }
