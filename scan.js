@@ -155,6 +155,14 @@ btn.style.cssText = 'width:100%;margin-top:8px';
 var row = $('pCam') && $('pCam').parentNode;
 if (row) { row.parentNode.insertBefore(inp, row.nextSibling); row.parentNode.insertBefore(btn, inp.nextSibling); }
 btn.onclick = function () { inp.click(); };
+/* نفس المحرر لصورة جاهزة من المعرض: input من غير capture */
+var inpG = document.createElement('input');
+inpG.type = 'file'; inpG.accept = 'image/*'; inpG.hidden = true; inpG.id = 'fScanG';
+var btnG = document.createElement('button');
+btnG.className = 'btn sec'; btnG.id = 'pScanG'; btnG.textContent = 'تظبيط ورقة من المعرض (زي السكانر)';
+btnG.style.cssText = 'width:100%;margin-top:8px';
+if (row) { row.parentNode.insertBefore(inpG, btn.nextSibling); row.parentNode.insertBefore(btnG, inpG.nextSibling); }
+btnG.onclick = function () { inpG.click(); };
 
 var st = null;   /* { gray, W, H, quad (نسب), disp, scale } */
 
@@ -170,9 +178,9 @@ function loadBitmap(f) {
   });
 }
 
-inp.onchange = function () {
-  var f = inp.files && inp.files[0]; inp.value = '';
-  if (!f) return;
+inp.onchange = function () { var f = inp.files && inp.files[0]; inp.value = ''; if (f) runScan(f); };
+inpG.onchange = function () { var f = inpG.files && inpG.files[0]; inpG.value = ''; if (f) runScan(f); };
+function runScan(f) {
   var state = $('pState'); if (state) state.textContent = 'بحمّل الصورة...';
   loadBitmap(f).then(function (bm) {
     var W0 = bm.width, H0 = bm.height, k = Math.min(1, MAXSRC / Math.max(W0, H0));
@@ -195,7 +203,7 @@ inp.onchange = function () {
   }).catch(function () {
     var e = $('pErr'); if (e) { e.textContent = 'مقدرتش أفتح الصورة. جرّب تصوّر تاني.'; e.style.display = 'block'; }
   });
-};
+}
 
 var ov = null, hs = [], poly = null, pcv = null;
 function openEditor() {
