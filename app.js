@@ -361,7 +361,7 @@ function showOcr(r) {
 }
 
 /* سطر تحت الإجمالي: يقول إن الأرقام المشكوك فيها مش داخلة، عشان الإجمالي الناقص ما يبانش كامل */
-function sumNote(nGood, nUnsure) {
+function sumNote(nGood, nUnsure, noScroll) {
   var el = $('pSumNote');
   if (!el) {
     el = document.createElement('div'); el.id = 'pSumNote';
@@ -377,7 +377,15 @@ function sumNote(nGood, nUnsure) {
     el.style.color = '';
     el.textContent = 'الإجمالي من ' + nGood + ' رقم مؤكد. راجع الأرقام قبل ما تعتمد عليه.';
   }
-  try { $('pRes').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+  if (!noScroll) try { $('pRes').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+}
+
+function selNote(n, all, unOut, scroll) {
+  sumNote(1, 0, true); var el = $('pSumNote');
+  el.style.display = 'block'; el.style.color = '';
+  if (!n) { el.textContent = 'مفيش أرقام في الجمع. دوس على رقم يدخله.'; return; }
+  el.textContent = 'داخل في الجمع ' + n + ' رقم من ' + all + '.' + (unOut > 0 ? ' فيه ' + unOut + ' مش متأكد منه (عليه ؟) برّه الجمع.' : '');
+  if (unOut > 0) el.style.color = '#ffb4b4';
 }
 
 function warnOcr(r) {
@@ -411,22 +419,62 @@ function drawChips(r) {
   if (toks.length) {
     var head = document.createElement('div');
     head.className = 'chipHead';
-    head.textContent = 'الأرقام اللي اتقريت — اللي عليه ؟ مش متأكد منه ومش بيدخل في «اجمع»:';
+    head.textContent = 'الأرقام اللي اتقريت — دوس على رقم يدخله أو يطلعه من الجمع:';
     box.appendChild(head);
-    toks.forEach(function (t) {
-      var b = document.createElement('button');
-      b.className = 'chip num' + (!isGood(t) ? ' bad' : '');
-      if (!isGood(t)) b.textContent = '؟ ';
-      b.textContent = (b.textContent || '') + t.s;
+    var inc = toks.map(isGood), btns = [], colMode = false;
+    function paint(quiet) {
+      var n = 0, un = 0;
+      toks.forEach(function (t, i) {
+        var bd = !isGood(t), b = btns[i];
+        b.className = 'chip num' + (bd ? ' bad' : '') + (inc[i] ? ' on' : ' off');
+        b.style.opacity = inc[i] ? '' : '.45'; b.style.textDecoration = inc[i] ? '' : 'line-through';
+        b.textContent = (inc[i] ? '✓ ' : '') + (bd ? '؟ ' : '') + t.s;
+        if (inc[i]) n++; else if (bd) un++;
+      });
+      $('pExpr').value = toks.filter(function (t, i) { return inc[i]; }).map(function (t) { return numVal(t.s); }).join('+');
+      updateP();
+      selNote(n, toks.length, un, !quiet);
+    }
+    /* العمود: الأرقام اللي حرفها اليمين أو الشمال قريب من الرقم ده */
+    function colOf(k) {
+      var t = toks[k], w = function (u) { return u.s.length * u.h * 0.55; };
+      var tol = Math.max(t.h, 8) * 1.6, rt = t.x + w(t);
+      return toks.map(function (u, i) { return (Math.abs(u.x - t.x) <= tol || Math.abs(u.x + w(u) - rt) <= tol) ? i : -1; }).filter(function (i) { return i >= 0; });
+    }
+    function pickCol(k) {
+      var c = colOf(k); inc = toks.map(function (t, i) { return c.indexOf(i) >= 0 && isGood(t); });
+      colMode = false; colBtn.classList.remove('on'); paint(); toast('العمود ده بس: ' + inc.filter(Boolean).length + ' رقم');
+    }
+    toks.forEach(function (t, k) {
+      var b = document.createElement('button'), tm = null, lp = false;
       b.title = 'ثقة ' + Math.round((t.conf || 0) * 100) + '%';
-      b.onclick = function () { addNum(t.s); };
-      box.appendChild(b);
+      b.addEventListener('pointerdown', function () { lp = false; clearTimeout(tm); tm = setTimeout(function () { lp = true; vib(); pickCol(k); }, 600); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, function () { clearTimeout(tm); }); });
+      b.oncontextmenu = function (e) { e.preventDefault(); };
+      b.onclick = function () {
+        if (lp) { lp = false; return; }
+        if (colMode) return pickCol(k);
+        inc[k] = !inc[k]; paint();
+      };
+      btns.push(b); box.appendChild(b);
     });
+    var colBtn = document.createElement('button');
+    colBtn.className = 'chip'; colBtn.textContent = 'عمود واحد بس';
+    colBtn.onclick = function () { colMode = !colMode; colBtn.classList.toggle('on', colMode); if (colMode) toast('دوس على أي رقم في العمود'); };
+    box.appendChild(colBtn);
     var sumBtn = document.createElement('button');
     sumBtn.className = 'chip';
     sumBtn.textContent = 'اجمع كل الأرقام';
-    sumBtn.onclick = function () { $('pExpr').value = ''; toks.filter(isGood).forEach(function (t) { addNum(t.s); }); };
+    sumBtn.onclick = function () { inc = toks.map(isGood); paint(); };
     box.appendChild(sumBtn);
+    var noneBtn = document.createElement('button');
+    noneBtn.className = 'chip'; noneBtn.textContent = 'امسح الاختيار';
+    noneBtn.onclick = function () { inc = toks.map(function () { return false; }); paint(true); };
+    box.appendChild(noneBtn);
+    var hint = document.createElement('div'); hint.className = 'chipHead';
+    hint.textContent = '✓ = داخل في الجمع. اللي عليه ؟ مش متأكد منه فمش داخل. اضغط مطوّل على رقم = العمود بتاعه بس.';
+    box.appendChild(hint);
+    paint(true); $('pSumNote') && ($('pSumNote').style.display = 'none');
     if (!(r.glyphs || []).some(function (g) { return g.ch === '?'; })) return;
   }
   (r.glyphs || []).forEach(function (g, i) {
