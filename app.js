@@ -284,7 +284,9 @@ function showOcr(r) {
   $('pBox').style.display = 'block';
   $('pText').value = r.text.trim();
   var rr = C.ocrToExpr(r.text);
-  $('pExpr').value = rr.expr;
+  var toks = (r.tokens || []).filter(function (t) { return /[0-9\u0660-\u0669]/.test(t.s); });
+  var good = toks.filter(function (t) { return (t.conf || 0) >= 0.6; });
+  $('pExpr').value = toks.length ? good.map(function (t) { return numVal(t.s); }).join('+') : rr.expr;
   drawChips(r);
   warnOcr(r);
   if (r.ink) {
@@ -307,10 +309,14 @@ function warnOcr(r) {
   el.style.display = 'block';
 }
 
-function addNum(s) {
-  var v = String(s)
+function numVal(s) {
+  return String(s)
     .replace(/[\u0660-\u0669]/g, function (d) { return String('\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669'.indexOf(d)); })
     .replace(/[\u066C,]/g, '').replace(/\u066B/g, '.');
+}
+
+function addNum(s) {
+  var v = numVal(s);
   if (!v) return;
   var e = $('pExpr').value.trim();
   if (!e) $('pExpr').value = v;
