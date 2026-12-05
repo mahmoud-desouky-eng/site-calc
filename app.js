@@ -268,7 +268,9 @@ function handleFile(f) {
     lastOcr = r;
     if (!r.digits) {
       $('pState').textContent = '';
-      pErr('مفيش أرقام واضحة في الصورة. قرّب الكاميرا من الأرقام وخلّي الإضاءة كويسة ومن غير ظل.');
+      pErr(r.note === 'small' || r.note === 'empty'
+        ? 'الصورة صغيرة أوي أو مش واضحة. قرّب الكاميرا واملأ الإطار بالأرقام، وخُد الصورة في نور من غير ظل.'
+        : 'مفيش أرقام واضحة في الصورة. قرّب الكاميرا من الأرقام وخلّي الإضاءة كويسة ومن غير ظل.');
       return;
     }
     showOcr(r);
@@ -305,8 +307,41 @@ function warnOcr(r) {
   el.style.display = 'block';
 }
 
+function addNum(s) {
+  var v = String(s)
+    .replace(/[\u0660-\u0669]/g, function (d) { return String('\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669'.indexOf(d)); })
+    .replace(/[\u066C,]/g, '').replace(/\u066B/g, '.');
+  if (!v) return;
+  var e = $('pExpr').value.trim();
+  if (!e) $('pExpr').value = v;
+  else if (/[0-9.]$/.test(e)) $('pExpr').value = e + '+' + v;
+  else $('pExpr').value = e + v;
+  updateP();
+}
+
 function drawChips(r) {
   var box = $('pChips'); box.innerHTML = '';
+  var toks = (r.tokens || []).filter(function (t) { return /[0-9\u0660-\u0669]/.test(t.s); });
+  if (toks.length) {
+    var head = document.createElement('div');
+    head.className = 'chipHead';
+    head.textContent = 'الأرقام اللي اتقريت — دوس على الرقم يتحسب:';
+    box.appendChild(head);
+    toks.forEach(function (t) {
+      var b = document.createElement('button');
+      b.className = 'chip num' + ((t.conf || 0) < 0.6 ? ' bad' : '');
+      b.textContent = t.s;
+      b.title = 'ثقة ' + Math.round((t.conf || 0) * 100) + '%';
+      b.onclick = function () { addNum(t.s); };
+      box.appendChild(b);
+    });
+    var sumBtn = document.createElement('button');
+    sumBtn.className = 'chip';
+    sumBtn.textContent = 'اجمع كل الأرقام';
+    sumBtn.onclick = function () { $('pExpr').value = ''; toks.forEach(function (t) { addNum(t.s); }); };
+    box.appendChild(sumBtn);
+    if (!(r.glyphs || []).some(function (g) { return g.ch === '?'; })) return;
+  }
   (r.glyphs || []).forEach(function (g, i) {
     var b = document.createElement('button');
     b.className = 'chip' + (g.ch === '?' || g.conf < 0.5 ? ' bad' : '');
