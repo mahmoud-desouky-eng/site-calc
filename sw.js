@@ -1,6 +1,6 @@
 /* عامل الخدمة: بيخزّن التطبيق كله على الجهاز، فبيشتغل من غير إنترنت نهائي.
    ما فيش أي ملف بيتحمّل من سيرفر تاني، لا محرك قراءة ولا غيره. */
-const CACHE = 'calc-v4';
+const CACHE = 'calc-v5';
 const ASSETS = ['./', './index.html', './calc.js', './glyph.js', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {
