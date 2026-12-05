@@ -418,7 +418,7 @@ function assemble(ink, W, H) {
       w.forEach(function (it) { if (isD(it.r.ch)) d++; else if (it.r.ch === '?') u++; });
       if (d === 0 || d > u) return;
       w.forEach(function (it, i) {
-        if (!isD(it.r.ch) || (it.r.conf || 0) >= 0.85) return;
+        if (!isD(it.r.ch)) return;
         var L = w[i - 1], R = w[i + 1];
         if ((!L || L.r.ch === '?') && (!R || R.r.ch === '?')) { it.r.ch = '?'; it.r.conf = 0; }
       });
