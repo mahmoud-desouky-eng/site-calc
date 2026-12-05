@@ -644,6 +644,10 @@ function assemble(ink, W, H, comps0) {
             g2 = NR.c.x0 - tcur[tcur.length - 1].c.x1; hr2 = NR.h / lh;
             if (g2 < 0.9 * lh) { if (hr2 >= 0.4) inText = true; else odd = true; }
           }
+          if (/^-?[0-9٠-٩]+$/.test(str)) {   /* رقم صحيح من غير فواصل ولا كسور في سطر فيه كلام: مش مبلغ مضمون */
+            var near = items.some(function (o) { return o.r.ch === '?' && o.h / lh >= 0.4; });
+            if (near) { inText = true; }
+          }
           if (odd) mn = Math.min(mn, 0.45);   /* علامة مش مقروءة لازقة في الرقم: ممكن الرقم مقطوع */
           if (inText) mn = Math.min(mn, 0.3);
           if (bar) mn = Math.min(mn, 0.45);
