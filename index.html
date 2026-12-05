@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>حاسبة الموقع</title>
+<meta name="description" content="آلة حاسبة بالكتابة والصوت والصورة، مع تحويل وحدات الهندسة والمساحة.">
+<meta name="theme-color" content="#080c11">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root{--bg:#080c11;--card:#111a23;--card2:#17232f;--line:#243445;--tx:#e9f0f6;--mut:#8fa2b3;--am:#f5a524;--ok:#35c27a;--bad:#ef5b5b;--blue:#4aa8ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Naskh Arabic",Tahoma,sans-serif;font-size:16px;overscroll-behavior:none}
+body{display:flex;flex-direction:column;min-height:100dvh;height:100dvh;overflow:hidden}
+button{font-family:inherit;color:inherit}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+header .brand{flex:1;font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px}
+header .brand svg{width:20px;height:20px;color:var(--am)}
+.ib{background:var(--card2);border:1px solid var(--line);border-radius:10px;min-width:42px;height:40px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:14px;padding:0 10px}
+.ib:active{background:#1f2d3b}
+.ib svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ib.on{border-color:var(--am);color:var(--am)}
+main{flex:1;display:flex;flex-direction:column;min-height:0;padding:10px 12px calc(12px + env(safe-area-inset-bottom));gap:9px}
+.disp{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 12px 8px;display:flex;flex-direction:column;gap:2px;direction:ltr;min-height:0}
+.disp .row1{display:flex;align-items:center;gap:8px}
+.disp .memi{font-size:12px;color:var(--am);width:18px;font-weight:700}
+.disp .ex{flex:1;font-size:24px;text-align:right;min-height:34px;overflow-x:auto;white-space:nowrap;scrollbar-width:none;color:var(--mut);font-variant-numeric:tabular-nums}
+.disp .ex::-webkit-scrollbar{display:none}
+.disp .res{font-size:44px;font-weight:800;text-align:right;line-height:1.15;min-height:50px;overflow-x:auto;white-space:nowrap;scrollbar-width:none;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+.disp .res::-webkit-scrollbar{display:none}
+.disp .res.err{font-size:19px;color:#ff9a9a;font-weight:600;letter-spacing:0;padding-top:12px}
+.disp .res.live{color:var(--mut);font-weight:600}
+.mem{display:flex;gap:6px}
+.mem button{flex:1;background:transparent;border:1px solid var(--line);border-radius:9px;padding:6px 0;font-size:13px;color:var(--mut)}
+.mem button:active{background:var(--card2)}
+.tools{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.tool{background:var(--card2);border:1px solid var(--line);border-radius:13px;padding:8px 2px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12.5px;color:var(--tx)}
+.tool svg{width:22px;height:22px;stroke:var(--am);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tool:active{background:#1f2d3b}
+.tool.big{border-color:rgba(245,165,36,.5)}
+.keys{flex:1;min-height:250px;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(5,1fr);gap:7px;direction:ltr}
+.k{background:var(--card);border:1px solid var(--line);border-radius:14px;font-size:26px;font-weight:600;display:flex;align-items:center;justify-content:center;user-select:none;touch-action:manipulation}
+.k:active{background:#223445}
+.k.op{background:var(--card2);color:var(--am);font-size:28px}
+.k.fn{background:var(--card2);color:var(--mut);font-size:22px}
+.k.eq{background:var(--am);color:#1a1205;border-color:var(--am);font-size:32px;font-weight:800}
+.k.eq:active{background:#e0951a}
+.k.del{color:#ff9a9a}
+.sheet{position:fixed;inset:0;z-index:50;background:var(--bg);display:none;flex-direction:column}
+.sheet.open{display:flex}
+.sheet .hd{display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+.sheet .hd h2{flex:1;margin:0;font-size:17px}
+.sheet .bd{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 13px}
+.lbl{font-size:12.5px;color:var(--mut);margin-bottom:6px;display:block}
+.inp,select{width:100%;background:#0d151d;border:1px solid var(--line);border-radius:11px;color:var(--tx);font-size:19px;padding:11px 12px;font-family:inherit}
+.inp.ltr{direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
+.btn{background:var(--am);color:#1a1205;border:0;border-radius:12px;padding:13px 14px;font-size:16px;font-weight:800;width:100%}
+.btn.sec{background:var(--card2);color:var(--tx);border:1px solid var(--line);font-weight:600}
+.btn:disabled{opacity:.5}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+.hint{font-size:12.5px;color:var(--mut);line-height:1.8}
+.msg{font-size:14px;line-height:1.8;padding:10px 12px;border-radius:11px;background:rgba(245,165,36,.08);border:1px solid rgba(245,165,36,.3)}
+.msg.bad{background:rgba(239,91,91,.08);border-color:rgba(239,91,91,.4)}
+.msg.ok{background:rgba(53,194,122,.08);border-color:rgba(53,194,122,.35)}
+.mic{width:112px;height:112px;border-radius:50%;margin:6px auto;background:var(--card2);border:2px solid var(--am);display:flex;align-items:center;justify-content:center}
+.mic svg{width:46px;height:46px;stroke:var(--am);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mic.live{animation:pl 1.1s ease-in-out infinite;background:rgba(245,165,36,.16)}
+@keyframes pl{50%{box-shadow:0 0 0 16px rgba(245,165,36,.12)}}
+.heard{font-size:19px;line-height:1.7;min-height:34px;text-align:center}
+.ex2{direction:ltr;text-align:center;font-size:28px;font-weight:700;color:var(--am);min-height:38px;font-variant-numeric:tabular-nums}
+.list .it{display:flex;align-items:center;gap:10px;padding:11px 4px;border-top:1px solid var(--line)}
+.list .it:first-child{border-top:0}
+.list .it .t{flex:1;min-width:0;direction:ltr;text-align:right}
+.list .it .t b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.list .it .t i{font-style:normal;color:var(--mut);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.list .it .m{font-size:11px;color:var(--mut)}
+.chips{display:flex;gap:7px;flex-wrap:wrap}
+.chip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:7px 13px;font-size:13.5px;color:var(--mut)}
+.chip.on{border-color:var(--am);color:var(--am);background:rgba(245,165,36,.12);font-weight:700}
+.prev{max-width:100%;max-height:200px;border-radius:12px;border:1px solid var(--line);display:none;margin:0 auto}
+.sw{display:flex;align-items:center;gap:10px;padding:6px 0}
+.sw span{flex:1;font-size:15px}
+.sw input{width:22px;height:22px;accent-color:var(--am)}
+.big-res{direction:ltr;text-align:center;font-size:34px;font-weight:800;color:var(--am);font-variant-numeric:tabular-nums;word-break:break-all}
+.toast{position:fixed;bottom:calc(30px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#223445;border:1px solid var(--line);padding:9px 16px;border-radius:999px;font-size:14px;z-index:99;display:none}
+.suggest{font-size:13px;line-height:1.9;color:var(--mut)}
+.suggest b{color:var(--tx)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><rect x="8" y="5.5" width="8" height="3.5" rx="1"/><path d="M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/></svg>حاسبة الموقع</div>
+  <button class="ib" id="bNotes" aria-label="الملاحظات"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg></button>
+  <button class="ib" id="bSet" aria-label="الإعدادات"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</header>
+<main>
+  <div class="disp">
+    <div class="row1"><span class="memi" id="memi"></span><div class="ex" id="ex"></div><button class="ib" id="bDel" aria-label="مسح حرف" style="min-width:46px"><svg viewBox="0 0 24 24"><path d="M21 5H9l-6 7 6 7h12z"/><path d="M13 9.5l5 5M18 9.5l-5 5"/></svg></button></div>
+    <div class="res" id="res">0</div>
+  </div>
+  <div class="mem"><button id="mMC">MC</button><button id="mMR">MR</button><button id="mMP">M+</button><button id="mMM">M−</button><button id="bCopy">نسخ</button><button id="bShare">مشاركة</button><button id="bNote">حفظ ملاحظة</button></div>
+  <div class="tools">
+    <button class="tool big" id="bVoice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>صوت</button>
+    <button class="tool big" id="bPhoto"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>صورة</button>
+    <button class="tool" id="bUnits"><svg viewBox="0 0 24 24"><path d="M3 17h18M3 17V9M7 17v-4M11 17v-4M15 17v-4M19 17V9"/><path d="M3 9h18"/></svg>تحويل</button>
+    <button class="tool" id="bHist"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>السجل</button>
+  </div>
+  <div class="keys" id="keys"></div>
+</main>
+
+<!-- صوت -->
+<section class="sheet" id="shVoice">
+  <div class="hd"><h2>الحساب بالصوت</h2><button class="ib" data-close>إغلاق</button></div>
+  <div class="bd">
+    <div class="mic" id="micBtn"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+    <div class="hint" id="vState" style="text-align:center">دوس على الميكروفون وقول العملية</div>
+    <div class="heard" id="vHeard"></div>
+    <div class="ex2" id="vExpr"></div>
+    <div class="big-res" id="vRes"></div>
+    <div class="msg bad" id="vErr" style="display:none"></div>
+    <div class="row"><button class="btn" id="vAgain">اسمع تاني</button><button class="btn sec" id="vUse">رجوع للحاسبة</button></div>
+    <div class="card"><span class="lbl">أو اكتب كلامك هنا لو الميكروفون مش شغال</span>
+      <input class="inp" id="vType" placeholder="مثال: خمسة وعشرين في تلاتة" autocomplete="off"><div style="height:8px"></div><button class="btn sec" id="vGo">احسب الكلام</button></div>
+    <div class="suggest"><b>أمثلة بتفهمها:</b><br>«خمسة وعشرين زائد مية» ، «تلاتة في اتنين» ، «عشرة على اتنين»<br>«ألف ومية وخمسين ناقص نص» ، «عشرين في المية من خمسمية»<br>«اتنين ونص ضرب اربعة» ، «جذر ستة عشر» ، «خمسة تربيع»<br>تقدر تكمل على الناتج: قول «زائد عشرة» بعد ما يظهر الناتج.</div>
+  </div>
+</section>
+
+<!-- صورة -->
+<section class="sheet" id="shPhoto">
+  <div class="hd"><h2>الحساب بالصورة</h2><button class="ib" data-close>إغلاق</button></div>
+  <div class="bd">
+    <div class="row"><button class="btn" id="pCam">تصوير بالكاميرا</button><button class="btn sec" id="pGal">من المعرض</button></div>
+    <input type="file" id="fCam" accept="image/*" capture="environment" hidden>
+    <input type="file" id="fGal" accept="image/*" hidden>
+    <img class="prev" id="pPrev" alt="">
+    <div class="hint" id="pState">صوّر الأرقام (فاتورة، كشف، عملية مكتوبة). بيقرأ الأرقام العربية المطبوعة (٠١٢٣) والإنجليزي المطبوعة، وبعدها تقدر تصلّح اللي اتقرأ قبل الحساب.</div>
+    <div class="card" id="pBox" style="display:none">
+      <span class="lbl">اللي اتقرأ من الصورة (عدّل لو فيه غلطة)</span>
+      <textarea class="inp ltr" id="pText" rows="3" style="font-size:17px"></textarea>
+      <div style="height:8px"></div><span class="lbl">العملية اللي هتتحسب</span>
+      <input class="inp ltr" id="pExpr" inputmode="text" autocomplete="off">
+      <div class="big-res" id="pRes" style="margin-top:10px"></div>
+      <div style="height:8px"></div>
+      <div class="chips" id="pChips"></div>
+      <div style="height:10px"></div>
+      <div class="row"><button class="btn" id="pUse">ابعت للحاسبة</button></div>
+    </div>
+    <div class="msg bad" id="pErr" style="display:none"></div>
+  </div>
+</section>
+
+<!-- تحويل -->
+<section class="sheet" id="shUnits">
+  <div class="hd"><h2>تحويل الوحدات</h2><button class="ib" data-close>إغلاق</button></div>
+  <div class="bd">
+    <div class="chips" id="uCats"></div>
+    <div class="card"><span class="lbl">القيمة</span><input class="inp ltr" id="uVal" inputmode="decimal" value="1" autocomplete="off">
+      <div style="height:10px"></div><span class="lbl">من</span><select id="uFrom"></select>
+      <div style="height:10px"></div><span class="lbl">إلى</span><select id="uTo"></select></div>
+    <div class="card"><div class="big-res" id="uRes"></div><div class="hint" id="uNote" style="text-align:center;margin-top:6px"></div></div>
+    <div class="row"><button class="btn" id="uUse">ابعت الناتج للحاسبة</button><button class="btn sec" id="uSwap">اعكس</button></div>
+    <div class="card"><span class="lbl">جدول المساحات السريع</span>
+      <div class="hint">١ فدان = ٢٤ قيراط = ٥٧٦ سهم<br>١ فدان = ٤٢٠٠٫٨٣٣ م²<br>١ قيراط = ١٧٥٫٠٣٥ م² ، ١ سهم = ٧٫٢٩٢ م²<br>١ كجم/سم² = ٠٫٠٩٨٠٦٦٥ ميجا باسكال (N/mm²)</div></div>
+  </div>
+</section>
+
+<!-- سجل -->
+<section class="sheet" id="shHist">
+  <div class="hd"><h2>السجل</h2><button class="ib" id="hClear">مسح الكل</button><button class="ib" data-close>إغلاق</button></div>
+  <div class="bd"><div class="card list" id="hList"></div></div>
+</section>
+
+<!-- ملاحظات -->
+<section class="sheet" id="shNotes">
+  <div class="hd"><h2>ملاحظات الحساب</h2><button class="ib" data-close>إغلاق</button></div>
+  <div class="bd"><div class="hint">دوس «حفظ ملاحظة» في الشاشة الرئيسية علشان تحفظ آخر عملية بالاسم اللي تحبه (مثلاً «كمية حديد الدور الثاني»).</div><div class="card list" id="nList"></div></div>
+</section>
+
+<!-- إعدادات -->
+<section class="sheet" id="shSet">
+  <div class="hd"><h2>الإعدادات</h2><button class="ib" data-close>إغلاق</button></div>
+  <div class="bd">
+    <div class="card">
+      <label class="sw"><span>عرض الأرقام هندي (٠١٢٣)</span><input type="checkbox" id="sIndic"></label>
+      <label class="sw"><span>نطق الناتج بصوت عالي بعد الحساب بالصوت</span><input type="checkbox" id="sSpeak"></label>
+      <label class="sw"><span>اهتزاز خفيف عند الضغط</span><input type="checkbox" id="sVib"></label>
+    </div>
+    <div class="msg">الحساب بالصوت بيحتاج إنترنت وإذن الميكروفون. قراءة الصورة بتحمّل نموذج القراءة أول مرة بس (حوالي ٨ ميجا)، وبعدها بتشتغل أسرع.</div>
+    <div class="suggest"><b>اقتراحات ممكن أضيفها:</b><br>١. حساب كميات الخرسانة والحديد (أعمدة، سقف، قواعد) بإدخال الأبعاد<br>٢. جمع قراءات الصور المتتالية في كشف واحد وتصديره<br>٣. نسبة الخصم والضريبة وتقسيم المبلغ على أفراد<br>٤. حاسبة مثلثات وزوايا للمساحة<br>قولّي أي واحد تحب وأضيفه.</div>
+  </div>
+</section>
+<div class="toast" id="toast"></div>
+<script src="calc.js"></script>
+<script src="glyph.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
