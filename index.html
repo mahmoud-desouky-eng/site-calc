@@ -89,10 +89,10 @@ main{flex:1;display:flex;flex-direction:column;min-height:0;padding:10px 12px ca
 #pWrap{position:relative;width:100%;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:12px;overflow:hidden;border:1px solid var(--line)}
 #pFrame{display:block;width:100%;height:auto}
 #pRect{position:absolute;border:3px solid var(--am);box-shadow:0 0 0 9999px rgba(0,0,0,.45);cursor:move;touch-action:none}
-#pRect i{position:absolute;width:34px;height:34px;background:var(--am);border-radius:50%;border:3px solid #111;margin:-17px 0 0 -17px;touch-action:none}
-#pRect i[data-h=nw]{left:0;top:0}#pRect i[data-h=n]{left:50%;top:0}#pRect i[data-h=ne]{left:100%;top:0}
-#pRect i[data-h=e]{left:100%;top:50%}#pRect i[data-h=se]{left:100%;top:100%}#pRect i[data-h=s]{left:50%;top:100%}
-#pRect i[data-h=sw]{left:0;top:100%}#pRect i[data-h=w]{left:0;top:50%}
+#pRect i{position:absolute;width:34px;height:34px;background:var(--am);border-radius:50%;border:3px solid #111;margin:0;touch-action:none}
+#pRect i[data-h=nw]{left:0;top:0}#pRect i[data-h=n]{left:50%;top:0;margin-left:-17px}#pRect i[data-h=ne]{right:0;top:0}
+#pRect i[data-h=e]{right:0;top:50%;margin-top:-17px}#pRect i[data-h=se]{right:0;bottom:0}#pRect i[data-h=s]{left:50%;bottom:0;margin-left:-17px}
+#pRect i[data-h=sw]{left:0;bottom:0}#pRect i[data-h=w]{left:0;top:50%;margin-top:-17px}
 .prev{max-width:100%;max-height:200px;border-radius:12px;border:1px solid var(--line);display:none;margin:0 auto}
 .sw{display:flex;align-items:center;gap:10px;padding:6px 0}
 .sw span{flex:1;font-size:15px}
@@ -150,7 +150,7 @@ main{flex:1;display:flex;flex-direction:column;min-height:0;padding:10px 12px ca
     <input type="file" id="fGal" accept="image/*" hidden>
     <div id="pSel" style="display:none">
       <div id="pWrap"><canvas id="pFrame"></canvas><div id="pRect"><i data-h="nw"></i><i data-h="n"></i><i data-h="ne"></i><i data-h="e"></i><i data-h="se"></i><i data-h="s"></i><i data-h="sw"></i><i data-h="w"></i></div></div>
-      <div class="row" style="margin-top:8px"><button class="btn" id="pReadSel">اقرأ المنطقة</button><button class="btn sec" id="pReadAll">اقرأ الصورة كلها</button></div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="pReadSel">اقرأ المنطقة</button></div>
     </div>
     <canvas id="pBin"></canvas>
     <div class="hint" id="pState">صوّر الأرقام (فاتورة، كشف، عملية مكتوبة). بيقرأ المطبوع العربي (٠١٢٣) والإنجليزي (0123)، وشغال من غير إنترنت خالص من أول مرة. بعد القراءة تقدر تصلّح أي رقم قبل الحساب.</div>
