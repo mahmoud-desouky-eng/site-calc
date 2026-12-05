@@ -279,7 +279,7 @@ function handleFile(f) {
     drawSel();
     $('pState').textContent = g
       ? 'ظبّط المربع على عمود الأرقام (اسحبه من جواه، وكبّره من الأركان)، وبعدين دوس «اقرأ المنطقة».'
-      : 'ظبّط المربع على الأرقام وبعدين دوس «اقرأ المنطقة»، أو دوس «اقرأ الصورة كلها».';
+      : 'ظبّط المربع على الأرقام وبعدين دوس «اقرأ المنطقة».';
   }).catch(function () {
     pErr('مقدرتش أقرا الصورة. جرّب صورة أوضح، أو اكتب العملية بنفسك.');
     $('pState').textContent = '';
@@ -337,7 +337,6 @@ function runRead(rect) {
   }).then(function () { ocrBusy = false; });
 }
 $('pReadSel').onclick = function () { runRead(selRect); };
-$('pReadAll').onclick = function () { runRead(null); };
 
 function showOcr(r) {
   $('pBox').style.display = 'block';
