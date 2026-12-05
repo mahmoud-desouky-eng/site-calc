@@ -194,7 +194,7 @@ function redraw() {
   h += line('صافي المستحق', M(r.net), 'net');
   if (r.printed !== null) {
     h += line('الرصيد المطبوع في المستخلص', M(r.printed));
-    h += r.diff === 0 ? line('الفرق', 'مطابق ✓') : line('الفرق (الحساب − المطبوع)', M(r.diff), 'tot', 'الحساب مش مطابق للمطبوع. راجع البنود أو أضف البند الناقص');
+    h += r.diff === 0 ? line('الفرق', 'مطابق ✓') : line('الفرق عن المطبوع (للعلم)', M(r.diff), 'tot', 'للمقارنة بس. مفيش رقم اتغيّر، وتقدر تضيف بند باسمه لو فيه حاجة ناقصة');
   }
   $('cOut').innerHTML = h;
   if ($('cSumBox').style.display !== 'none') $('cSum').value = summary(cur);
