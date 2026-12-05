@@ -262,7 +262,7 @@ function pErrEmpty(r) {
 }
 function isGood(t) { return (t.conf || 0) >= 0.6 && !t.unsure && !t.text; }
 
-function handleFile(f) {
+function handleFile(f, auto) {
   if (!f || ocrBusy) return;
   pErr(''); $('pBox').style.display = 'none';
   $('pBin').style.display = 'none'; $('pWarn').style.display = 'none';
@@ -280,6 +280,7 @@ function handleFile(f) {
     $('pState').textContent = g
       ? 'ظبّط المربع على عمود الأرقام (اسحبه من جواه، وكبّره من الأركان)، وبعدين دوس «اقرأ المنطقة».'
       : 'ظبّط المربع على الأرقام وبعدين دوس «اقرأ المنطقة».';
+    if (auto) { $('pState').textContent = 'بقرا المنطقة اللي اتحددت...'; setTimeout(function () { runRead(selRect); }, 30); }
   }).catch(function () {
     pErr('مقدرتش أقرا الصورة. جرّب صورة أوضح، أو اكتب العملية بنفسك.');
     $('pState').textContent = '';
@@ -355,7 +356,28 @@ function showOcr(r) {
   }
   $('pState').textContent = 'خلصت القراءة. راجع الأرقام قبل الحساب.';
   updateP();
+  sumNote(good.length, toks.length - good.length);
   if (!rr.expr) pErr('لاقيت أرقام بس مش عملية واضحة. عدّل الخانة اللي فوق.');
+}
+
+/* سطر تحت الإجمالي: يقول إن الأرقام المشكوك فيها مش داخلة، عشان الإجمالي الناقص ما يبانش كامل */
+function sumNote(nGood, nUnsure) {
+  var el = $('pSumNote');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'pSumNote';
+    el.style.cssText = 'font-size:13.5px;line-height:1.5;text-align:center;margin-top:8px';
+    $('pRes').parentNode.insertBefore(el, $('pRes').nextSibling);
+  }
+  if (!nGood) { el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  if (nUnsure > 0) {
+    el.style.color = '#ffb4b4';
+    el.textContent = 'الإجمالي ده من ' + nGood + ' رقم مؤكد بس. في ' + nUnsure + ' رقم مش متأكد منه (عليه ؟) مش داخل فيه.';
+  } else {
+    el.style.color = '';
+    el.textContent = 'الإجمالي من ' + nGood + ' رقم مؤكد. راجع الأرقام قبل ما تعتمد عليه.';
+  }
+  try { $('pRes').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
 }
 
 function warnOcr(r) {
@@ -457,6 +479,7 @@ function fixGlyph(i, btn) {
 }
 
 function updateP() {
+  var sn = $("pSumNote"); if (sn) sn.style.display = "none";   /* أي تعديل يلغي السطر، لأنه كان عن القراءة الأصلية */
   var e = $('pExpr').value, el = $('pRes');
   if (!e.trim()) { el.textContent = ''; return; }
   try { el.textContent = '= ' + fnum(tryEval(C.ocrToExpr(e).expr || e)); } catch (x) { el.textContent = x.message; }
@@ -473,7 +496,7 @@ $('pText').oninput = function () {
 $('pCam').onclick = function () { $('fCam').click(); };
 $('pGal').onclick = function () { $('fGal').click(); };
 $('fCam').onchange = function () { handleFile(this.files[0]); this.value = ''; };
-window.CalcPhoto = { load: handleFile };
+window.CalcPhoto = { load: function (f) { handleFile(f, true); } };
 $('fGal').onchange = function () { handleFile(this.files[0]); this.value = ''; };
 $('pUse').onclick = function () {
   var e = $('pExpr').value; if (!e.trim()) return;
