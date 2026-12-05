@@ -350,7 +350,7 @@ function assemble(ink, W, H) {
   });
   if (!comps.length) return { text: '', glyphs: [], lines: [], ok: false, digits: 0, unknown: 0, conf: 0, note: 'empty' };
 
-  var lines = groupLines(comps, medH), outLines = [], glyphs = [], total = 0, unknown = 0, digits = 0, confSum = 0, soFar = '';
+  var lines = groupLines(comps, medH), outLines = [], glyphs = [], tokens = [], total = 0, unknown = 0, digits = 0, confSum = 0, soFar = '';
 
   lines.forEach(function (ln) {
     var parts = mergeParts(ln.c.slice(), medH);
@@ -424,6 +424,32 @@ function assemble(ink, W, H) {
       });
     });
 
+    /* تجميع الأرقام الكاملة: 64,834,399.00 أو ١٧٬٥١١٬٠٧٢٫٣٦ كرقم واحد */
+    var tcur = [], tprevX = null, tunsure = false;
+    var flushTok = function () {
+      if (tcur.length) {
+        var str = tcur.map(function (it) { return it.r.ch === '?' ? '.' : it.r.ch; }).join('');
+        var digs = (str.match(/[0-9٠-٩]/g) || []).length;
+        if (digs >= 2 || (digs >= 1 && /[.,٫٬]/.test(str))) {
+          var mn = 1;
+          tcur.forEach(function (it) { if (isD(it.r.ch) && it.r.conf < mn) mn = it.r.conf; });
+          if (tunsure) mn = Math.min(mn, 0.45);   /* فيها علامة مش متأكد منها: تتعلّم كرقم مشكوك فيه */
+          tokens.push({ s: str, conf: mn, unsure: tunsure, x: tcur[0].c.x0, y: tcur[0].c.y0, h: tcur[0].h });
+        }
+      }
+      tcur = []; tprevX = null; tunsure = false;
+    };
+    items.forEach(function (it) {
+      var ch = it.r.ch;
+      /* نقطة صغيرة تحت السطر وسط أرقام = فاصلة عشرية، حتى لو مش متأكد منها */
+      var dotish = ch === '?' && (it.h / lh) < 0.40 && ((it.c.y0 + it.h / 2 - top) / lh) > 0.60;
+      if (!/[0-9٠-٩.,٫٬]/.test(ch) && !dotish) { flushTok(); return; }
+      if (tcur.length && it.c.x0 - tprevX > 0.45 * lh) flushTok();
+      if (ch === '?') tunsure = true;
+      tcur.push(it); tprevX = it.c.x1;
+    });
+    flushTok();
+
     var s = '', prevX = null;
     items.forEach(function (it) {
       var c = it.c, r = it.r, w = it.w, h = it.h;
@@ -443,7 +469,8 @@ function assemble(ink, W, H) {
   var text = outLines.map(function (l) { return l.text; }).join('\n').replace(/\s+$/g, '');
   var meanConf = total ? confSum / total : 0;
   return {
-    text: text, glyphs: glyphs, lines: outLines,
+    text: text,
+    tokens: tokens, glyphs: glyphs, lines: outLines,
     ok: digits > 0 && unknown / Math.max(1, total) <= 0.25 && meanConf >= 0.45,
     digits: digits, unknown: unknown, total: total, conf: meanConf
   };
