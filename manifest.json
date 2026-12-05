@@ -1,0 +1,17 @@
+{
+  "name": "حاسبة الموقع",
+  "short_name": "حاسبة الموقع",
+  "description": "آلة حاسبة بالكتابة والصوت والصورة، مع تحويل وحدات الهندسة والمساحة (فدان وقيراط).",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080c11",
+  "theme_color": "#080c11",
+  "categories": ["utilities", "productivity"],
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
