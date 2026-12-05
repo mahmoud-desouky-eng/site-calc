@@ -1,14 +1,19 @@
 /* قارئ الأرقام من الصور: محرك محلي بالكامل، بيشتغل من غير إنترنت خالص.
    بيقرا الأرقام الإنجليزية (0123456789) والعربية (٠١٢٣٤٥٦٧٨٩) والعلامات الحسابية
-   من صورة مطبوعة، ويرجّع لكل رقم درجة ثقة عشان تعرف اللي محتاج تصحيح. */
+   من صورة مطبوعة، ويرجّع لكل رقم درجة ثقة عشان تعرف اللي محتاج تصحيح.
+   v2: القوالب بتتبني وقت التشغيل من خطوط الجهاز (canvas) بأوزان وميل مختلف،
+   والمطابقة بالارتباط المعياري على شبكة 16x16، وتقسيم/دمج الأشكال بيتختار بأفضل مجموع للسطر. */
 (function (root) {
 'use strict';
 
-var G = 20;                                  /* شبكة المقارنة */
-var CHARS = ('0123456789' + '٠١٢٣٤٥٦٧٨٩' + '+-×÷=()%/.,').split('');
-var SMALL = { '٠': 1, '.': 1, ',': 1, '٥': 1 };   /* العلامات اللي بتبقى صغيرة في السطر */
-var FONTS = ['Roboto', 'Noto Sans', 'Noto Naskh Arabic', 'Noto Sans Arabic',
-  'Droid Sans', 'Droid Arabic Naskh', 'Arial', 'Tahoma', 'sans-serif', 'serif'];
+var G = 16;                                  /* شبكة المقارنة */
+var DIG = '0123456789٠١٢٣٤٥٦٧٨٩';
+var OPS = '+-×÷=()%/.,';
+var LETTERS = 'acdefhkmnprtuvwxyACEFHKLMNPQRTUVWXY';  /* حروف مش شبه الأرقام: بتتحط عشان ترفض الكلام */
+var SMALL = { '٠': 1, '.': 1, ',': 1, '٥': 2 };      /* العلامات اللي بتبقى صغيرة في السطر */
+var FONTS = ['sans-serif', 'serif', 'monospace', 'Roboto', 'Noto Sans', 'Noto Serif', 'Noto Naskh Arabic',
+  'Noto Sans Arabic', 'Droid Sans', 'Droid Sans Mono', 'Droid Arabic Naskh', 'Arial', 'Tahoma', 'Verdana',
+  'Times New Roman', 'Courier New', 'Georgia', 'Segoe UI', 'Helvetica'];
 var tpl = null;
 
 /* ---------------- أدوات ---------------- */
@@ -115,55 +120,71 @@ function components(ink, W, H) {
     list.push(c);
     if (list.length > 3000) break;
   }
+  list.lab = lab;
   return list;
 }
 
+
 /* ---------------- قوالب الأرقام من خطوط الجهاز ---------------- */
-function inkBox(d, W, H) {
-  var x0 = W, y0 = H, x1 = -1, y1 = -1, x, y;
-  for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
-    if (d[(y * W + x) * 4] < 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+var PARTNER = { '0': '٥', '٥': '0', '9': '٩', '٩': '9', '.': '٠', '٠': '.' };
+function isArabicDigit(ch) { return ch >= '٠' && ch <= '٩'; }
+function scriptOf(ch) { return isArabicDigit(ch) ? 'A' : (/[0-9]/.test(ch) ? 'L' : ''); }
+
+/* عدد الفتحات المقفولة (زي جوف الـ 0 و 6 و 8 و 9) من قناع حبر w*h */
+function holeCount(m, w, h) {
+  if (w < 5 || h < 5) return 0;
+  var seen = new Uint8Array(w * h), st = [], i, j, k, cnt = 0, minA = 0.03 * w * h;
+  function push(x, y) {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    k = y * w + x;
+    if (seen[k] || m[k]) return;
+    seen[k] = 1; st.push(k);
   }
-  if (x1 < 0) return null;
-  return { x0: x0, y0: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  for (i = 0; i < w; i++) { push(i, 0); push(i, h - 1); }
+  for (j = 0; j < h; j++) { push(0, j); push(w - 1, j); }
+  while (st.length) { k = st.pop(); var x = k % w, y = (k / w) | 0; push(x + 1, y); push(x - 1, y); push(x, y + 1); push(x, y - 1); }
+  for (k = 0; k < w * h; k++) {
+    if (m[k] || seen[k]) continue;
+    var a = 0; st.push(k); seen[k] = 1;
+    while (st.length) {
+      var q = st.pop(); a++;
+      var qx = q % w, qy = (q / w) | 0;
+      push(qx + 1, qy); push(qx - 1, qy); push(qx, qy + 1); push(qx, qy - 1);
+    }
+    if (a >= minA) cnt++;
+  }
+  return cnt;
 }
-function gridOf(test, box, g) {
-  var out = new Float32Array(g * g), i, j;
-  for (j = 0; j < g; j++) {
-    var ya = box.y0 + Math.floor(j * box.h / g), yb = box.y0 + Math.max(Math.floor((j + 1) * box.h / g), Math.floor(j * box.h / g) + 1);
-    for (i = 0; i < g; i++) {
-      var xa = box.x0 + Math.floor(i * box.w / g), xb = box.x0 + Math.max(Math.floor((i + 1) * box.w / g), Math.floor(i * box.w / g) + 1);
-      var s = 0, c = 0, y, x;
-      for (y = ya; y < yb && y < box.y0 + box.h; y++) for (x = xa; x < xb && x < box.x0 + box.w; x++) { s += test(x, y) ? 1 : 0; c++; }
-      out[j * g + i] = c ? s / c : 0;
+/* شبكة G*G محفوظ فيها نسبة العرض للطول، بعد تنعيم خفيف عشان تتحمّل فرق سمك الخط */
+function gridOfMask(m, w, h) {
+  var s = Math.max(w, h) / G, gw = w / s, gh = h / s, ox = (G - gw) / 2, oy = (G - gh) / 2;
+  var raw = new Float32Array(G * G), i, j, x, y;
+  for (j = 0; j < G; j++) {
+    var sy0 = (j - oy) * s, sy1 = sy0 + s;
+    if (sy1 <= 0 || sy0 >= h) continue;
+    sy0 = Math.max(0, sy0); sy1 = Math.min(h, sy1);
+    var ya = Math.floor(sy0), yb = Math.max(ya + 1, Math.ceil(sy1));
+    for (i = 0; i < G; i++) {
+      var sx0 = (i - ox) * s, sx1 = sx0 + s;
+      if (sx1 <= 0 || sx0 >= w) continue;
+      sx0 = Math.max(0, sx0); sx1 = Math.min(w, sx1);
+      var xa = Math.floor(sx0), xb = Math.max(xa + 1, Math.ceil(sx1)), sum = 0, c = 0;
+      for (y = ya; y < yb && y < h; y++) for (x = xa; x < xb && x < w; x++) { sum += m[y * w + x]; c++; }
+      raw[j * G + i] = c ? sum / c : 0;
     }
   }
-  return out;
-}
-function dilate(bm) {
-  var out = new Float32Array(bm.length), g = G, i, j, di, dj;
-  for (j = 0; j < g; j++) for (i = 0; i < g; i++) {
-    var m = 0;
-    for (dj = -1; dj <= 1; dj++) for (di = -1; di <= 1; di++) {
-      var y = j + dj, x = i + di;
-      if (y >= 0 && y < g && x >= 0 && x < g && bm[y * g + x] > m) m = bm[y * g + x];
-    }
-    out[j * g + i] = m;
+  var t = new Float32Array(G * G), out = new Float32Array(G * G), k = [1, 2, 1];
+  for (j = 0; j < G; j++) for (i = 0; i < G; i++) {
+    var a = 0, b = 0;
+    for (var d = -1; d <= 1; d++) { var xx = i + d; if (xx >= 0 && xx < G) { a += k[d + 1] * raw[j * G + xx]; b += k[d + 1]; } }
+    t[j * G + i] = a / b;
   }
-  return out;
-}
-function erode(bm) {
-  var out = new Float32Array(bm.length), g = G, i, j, di, dj;
-  for (j = 0; j < g; j++) for (i = 0; i < g; i++) {
-    var m = 1;
-    for (dj = -1; dj <= 1; dj++) for (di = -1; di <= 1; di++) {
-      var y = j + dj, x = i + di;
-      if (y < 0 || y >= g || x < 0 || x >= g) continue;
-      if (bm[y * g + x] < m) m = bm[y * g + x];
-    }
-    out[j * g + i] = m;
+  for (j = 0; j < G; j++) for (i = 0; i < G; i++) {
+    var a2 = 0, b2 = 0;
+    for (var d2 = -1; d2 <= 1; d2++) { var yy = j + d2; if (yy >= 0 && yy < G) { a2 += k[d2 + 1] * t[yy * G + i]; b2 += k[d2 + 1]; } }
+    out[j * G + i] = a2 / b2;
   }
-  return out;
+  return center(out);
 }
 function center(bm) {
   var n = bm.length, i, m = 0, s = 0, v = new Float32Array(n);
@@ -174,107 +195,133 @@ function center(bm) {
   for (i = 0; i < n; i++) v[i] /= s;
   return v;
 }
+function maskBox(pix, S) {            /* pix: قايمة إحداثيات الحبر [x,y,...] */
+  var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, i;
+  for (i = 0; i < pix.length; i += 2) {
+    if (pix[i] < x0) x0 = pix[i]; if (pix[i] > x1) x1 = pix[i];
+    if (pix[i + 1] < y0) y0 = pix[i + 1]; if (pix[i + 1] > y1) y1 = pix[i + 1];
+  }
+  var w = x1 - x0 + 1, h = y1 - y0 + 1, m = new Uint8Array(w * h);
+  for (i = 0; i < pix.length; i += 2) m[(pix[i + 1] - y0) * w + pix[i] - x0] = 1;
+  return { m: m, w: w, h: h };
+}
 function buildTemplates() {
   if (tpl) return tpl;
-  tpl = [];
-  var S = 120, FS = 86, c = canvas(S, S), cx = c.getContext('2d');
+  var metas = [], vecs = [], seen = {};
+  var S = 130, FS = 90, c = canvas(S, S), cx = c.getContext('2d');
+  var chars = (DIG + OPS + LETTERS).split(''), SK = [0, 0.2, -0.2];
+  var WTS = [['400', 0], ['700', 0], ['700', 3.5]];
   for (var f = 0; f < FONTS.length; f++) {
-    for (var w = 0; w < 2; w++) {
-      for (var gi = 0; gi < CHARS.length; gi++) {
-        var ch = CHARS[gi];
+    for (var w = 0; w < WTS.length; w++) {
+      for (var gi = 0; gi < chars.length; gi++) {
+        var ch = chars[gi], isL = LETTERS.indexOf(ch) >= 0;
+        if (isL && (w === 2 || f > 3 || f === 0 && false)) continue;       /* الحروف: خطوط قليلة تكفي للرفض */
         cx.fillStyle = '#fff'; cx.fillRect(0, 0, S, S);
-        cx.fillStyle = '#000'; cx.textBaseline = 'alphabetic'; cx.direction = 'ltr';
-        cx.font = (w ? '700 ' : '400 ') + FS + 'px "' + FONTS[f] + '", sans-serif';
-        cx.fillText(ch, 14, 100);
-        var d = cx.getImageData(0, 0, S, S).data;
-        var box = inkBox(d, S, S);
-        if (!box || box.w < 3 || box.h < 3) continue;
-        var base = gridOf(function (x, y) { return d[(y * S + x) * 4] < 128; }, box, G);
-        var asp = Math.log(box.w / box.h);
-        var variants = [base, dilate(base), erode(base)];
-        for (var vi = 0; vi < variants.length; vi++) {
-          tpl.push({ ch: ch, v: center(variants[vi]), asp: asp, small: SMALL[ch] ? 1 : 0 });
+        cx.fillStyle = '#000'; cx.strokeStyle = '#000'; cx.textBaseline = 'alphabetic'; cx.direction = 'ltr';
+        cx.font = WTS[w][0] + ' ' + FS + 'px "' + FONTS[f] + '", ' + (f === 2 || f === 9 || f === 15 ? 'monospace' : f === 1 || f === 5 || f === 14 || f === 16 ? 'serif' : 'sans-serif');
+        cx.fillText(ch, 20, 100);
+        if (WTS[w][1]) { cx.lineWidth = WTS[w][1]; cx.lineJoin = 'round'; cx.strokeText(ch, 20, 100); }
+        var d = cx.getImageData(0, 0, S, S).data, pix = [], x, y;
+        for (y = 0; y < S; y++) for (x = 0; x < S; x++) if (d[(y * S + x) * 4] < 128) { pix.push(x, y); }
+        if (pix.length < 8) continue;
+        var base = maskBox(pix, S);
+        if (base.w < 2 || base.h < 2) continue;
+        var holes = holeCount(base.m, base.w, base.h);
+        for (var si = 0; si < SK.length; si++) {
+          if (isL && si) continue;
+          var mb = base;
+          if (SK[si]) {
+            var p2 = new Array(pix.length), mid = (S) / 2;
+            for (var q = 0; q < pix.length; q += 2) { p2[q] = Math.round(pix[q] + (100 - pix[q + 1]) * SK[si]); p2[q + 1] = pix[q + 1]; }
+            /* ملّي الفجوات اللي بتطلع من القص */
+            mb = maskBox(p2, S);
+            var m3 = mb.m, ww = mb.w, hh = mb.h, fill = new Uint8Array(m3), xx, yy;
+            for (yy = 0; yy < hh; yy++) for (xx = 1; xx < ww - 1; xx++) if (!m3[yy * ww + xx] && m3[yy * ww + xx - 1] && m3[yy * ww + xx + 1]) fill[yy * ww + xx] = 1;
+            mb = { m: fill, w: ww, h: hh };
+          }
+          var v = gridOfMask(mb.m, mb.w, mb.h), key = ch + ':';
+          for (var kk = 0; kk < v.length; kk += 2) key += Math.round(v[kk] * 12) + ',';
+          if (seen[key]) continue;
+          seen[key] = 1;
+          vecs.push(v);
+          metas.push({ ch: ch, asp: Math.log(mb.w / mb.h), holes: holes, small: SMALL[ch] || 0, letter: isL ? 1 : 0 });
         }
       }
     }
   }
+  var arr = new Float32Array(vecs.length * G * G);
+  for (var t = 0; t < vecs.length; t++) arr.set(vecs[t], t * G * G);
+  tpl = { arr: arr, meta: metas, n: vecs.length };
   return tpl;
 }
 
-/* ---------------- تمييز الرقم ---------------- */
-function classify(bm, asp, hRel) {
-  var t = buildTemplates(), v = center(bm), scores = {}, i, k;
-  for (i = 0; i < t.length; i++) {
-    var tp = t[i];
-    if (hRel < 0.55 && !tp.small) continue;
-    if (hRel >= 0.55 && tp.small) continue;
-    var s = 0;
-    for (k = 0; k < v.length; k++) s += v[k] * tp.v[k];
-    s -= 0.18 * Math.abs(asp - tp.asp);
-    if (!(tp.ch in scores) || s > scores[tp.ch]) scores[tp.ch] = s;
+/* ---------------- تمييز الشكل ---------------- */
+/* بيرجّع كل الدرجات لكل حرف، عشان نختار بالسياق (إنجليزي/عربي) بعدين */
+function scoreGlyph(m, w, h, hRel) {
+  var T = buildTemplates(), v = gridOfMask(m, w, h), asp = Math.log(w / h), holes = holeCount(m, w, h);
+  var N = G * G, tab = {}, ltab = {}, i, k;
+  var small = hRel < 0.62;
+  for (i = 0; i < T.n; i++) {
+    var mt = T.meta[i];
+    if (small ? !mt.small : (mt.small === 1)) continue;
+    var s = 0, off = i * N;
+    for (k = 0; k < N; k++) s += v[k] * T.arr[off + k];
+    s -= 0.08 * Math.abs(asp - mt.asp);
+    if (holes !== mt.holes && !mt.small) s -= 0.07;
+    var tb = mt.letter ? ltab : tab;
+    if (!(mt.ch in tb) || s > tb[mt.ch]) tb[mt.ch] = s;
   }
-  var rank = [];
-  for (var c2 in scores) rank.push([c2, scores[c2]]);
+  return { tab: tab, ltab: ltab };
+}
+function pickBest(tab, ltab, allowed) {
+  var rank = [], c;
+  for (c in tab) if (!allowed || allowed(c)) rank.push([c, tab[c]]);
   rank.sort(function (a, b) { return b[1] - a[1]; });
-  if (!rank.length) return { ch: '?', conf: 0, score: 0, alts: [] };
-  var best = rank[0][1], second = rank.length > 1 ? rank[1][1] : best - 0.3;
-  var ch = rank[0][0];
-  var conf = (best - second) / 0.12;
-  if (conf > 1) conf = 1;
-  if (conf < 0) conf = 0;
-  if (best < 0.66) { ch = '?'; conf = 0; }          /* مش شكل رقم معروف */
-  else if (best < 0.70) conf *= 0.7;                 /* مطابقة ضعيفة: ثقة أقل */
+  var bestLetter = -1;
+  for (c in ltab) if (ltab[c] > bestLetter) bestLetter = ltab[c];
+  return { rank: rank, bestLetter: bestLetter };
+}
+function decide(sc) {
+  var p = pickBest(sc.tab, sc.ltab);
+  var rank = p.rank;
+  if (!rank.length) return { ch: '?', conf: 0, score: 0, alts: [], tab: sc.tab };
+  var best = rank[0][1], ch = rank[0][0], second = -1, i;
+  for (i = 1; i < rank.length; i++) { if (rank[i][0] === PARTNER[ch]) continue; second = rank[i][1]; break; }
+  if (second < 0) second = best - 0.3;
+  var conf = (best - second) / 0.10;
+  if (conf > 1) conf = 1; if (conf < 0) conf = 0;
+  if (p.bestLetter > best + 0.01) { ch = '?'; conf = 0; }               /* شكل حرف مش رقم */
+  else if (p.bestLetter > best - 0.02) conf = Math.min(conf, 0.4);
+  if (best < 0.70) { ch = '?'; conf = 0; }                               /* مش شكل رقم معروف */
+  else if (best < 0.78) conf *= 0.7;
   var alts = [];
   for (i = 1; i < rank.length && alts.length < 3; i++) alts.push(rank[i][0]);
-  return { ch: ch, conf: conf, score: best, alts: alts };
+  return { ch: ch, conf: conf, score: best, alts: alts, tab: sc.tab };
 }
 
 /* فحص الشكل قبل المطابقة: الشرطة، النقطة، الصفر العربي، والخمسة العربية */
-function hasHole(c, ink, W) {
-  var w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1;
-  if (w < 5 || h < 5) return false;
-  var seen = new Uint8Array(w * h), q = [], i, j;
-  for (i = 0; i < w; i++) { q.push([i, 0]); q.push([i, h - 1]); }
-  for (j = 0; j < h; j++) { q.push([0, j]); q.push([w - 1, j]); }
-  var bg = 0;
-  while (q.length) {
-    var p = q.pop(), x = p[0], y = p[1];
-    if (x < 0 || y < 0 || x >= w || y >= h) continue;
-    var k = y * w + x;
-    if (seen[k]) continue;
-    seen[k] = 1;
-    if (ink[(c.y0 + y) * W + c.x0 + x]) continue;
-    bg++;
-    q.push([x + 1, y]); q.push([x - 1, y]); q.push([x, y + 1]); q.push([x, y - 1]);
-  }
-  var inside = 0;
-  for (j = 0; j < h; j++) for (i = 0; i < w; i++) if (!seen[j * w + i] && !ink[(c.y0 + j) * W + c.x0 + i]) inside++;
-  return inside > 0.06 * w * h;
-}
-function barCount(c, ink, W) {
-  var h = c.y1 - c.y0 + 1, w = c.x1 - c.x0 + 1, prev = 0, cnt = 0, y, x;
-  for (y = c.y0; y <= c.y1; y++) {
+function barCountM(m, w, h) {
+  var prev = 0, cnt = 0, y, x;
+  for (y = 0; y < h; y++) {
     var n = 0;
-    for (x = c.x0; x <= c.x1; x++) if (ink[y * W + x]) n++;
+    for (x = 0; x < w; x++) if (m[y * w + x]) n++;
     var on = n > 0.5 * w ? 1 : 0;
     if (on && !prev) cnt++;
     prev = on;
   }
   return cnt;
 }
-function preRule(c, lh, lineTop, ink, W) {
-  var w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1, rel = ((c.y0 + c.y1) / 2 - lineTop) / lh;
+function preRule(m, w, h, rel, lh) {
   if (h <= 0.45 * lh && w >= 1.5 * h) {
-    if (barCount(c, ink, W) >= 2) return { ch: '=', conf: 0.8, score: 1, alts: ['-'] };
+    if (barCountM(m, w, h) >= 2) return { ch: '=', conf: 0.8, score: 1, alts: ['-'] };
     return { ch: '-', conf: 0.9, score: 1, alts: ['=', '.'] };
   }
   if (h <= 0.24 * lh) {
-    if (hasHole(c, ink, W)) return { ch: '٥', conf: 0.5, score: 1, alts: ['0', '٠'] };
+    if (holeCount(m, w, h)) return { ch: '٥', conf: 0.5, score: 1, alts: ['0', '٠'] };
     return { ch: rel > 0.62 ? '.' : '٠', conf: 0.5, score: 1, alts: [rel > 0.62 ? '٠' : '.', ','] };
   }
   return null;
 }
-
 /* ---------------- تجميع السطور والأرقام ---------------- */
 function groupLines(comps, medH) {
   var sorted = comps.slice().sort(function (a, b) { return (a.y0 + a.y1) - (b.y0 + b.y1); });
@@ -310,83 +357,215 @@ function mergeParts(list, medH) {
       if (stacked || broken) {
         A.x0 = Math.min(A.x0, B.x0); A.x1 = Math.max(A.x1, B.x1);
         A.y0 = Math.min(A.y0, B.y0); A.y1 = Math.max(A.y1, B.y1);
-        A.area += B.area;
+        A.area += B.area; A.ids = A.ids.concat(B.ids);
         list.splice(b, 1); merged = true; break outer;
       }
     }
   }
   return list;
 }
-function splitWide(c, lineH, W, ink) {
-  var w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1;
-  if (w < 1.35 * lineH) return [c];
-  var bestX = -1, bestV = 1e9, x, y;
-  var lo = Math.floor(c.x0 + 0.3 * w), hi = Math.ceil(c.x0 + 0.7 * w);
-  for (x = lo; x <= hi; x++) {
-    var cnt = 0;
-    for (y = c.y0; y <= c.y1; y++) if (ink[y * W + x]) cnt++;
-    if (cnt < bestV) { bestV = cnt; bestX = x; }
+
+/* ---------------- تقسيم السطر لأشكال: دمج المكسور وفصل الملزوق ---------------- */
+function inSet(set, l) { return l > 0 && set[l] === 1; }
+
+/* أماكن فصل ممكنة جوّه شكل عريض (أعمدة حبرها قليل) */
+function cutCols(p, lh, lab, W) {
+  var w = p.x1 - p.x0 + 1, h = p.y1 - p.y0 + 1, cnt = new Int32Array(w), x, y;
+  for (x = 0; x < w; x++) for (y = p.y0; y <= p.y1; y++) if (inSet(p.set, lab[y * W + p.x0 + x])) cnt[x]++;
+  var lo = Math.ceil(0.18 * lh), cand = [];
+  for (x = lo; x < w - lo; x++) {
+    var l = cnt[x - 1], r = cnt[x + 1];
+    if (cnt[x] <= 0.34 * h && cnt[x] <= l && cnt[x] <= r && (cnt[x] < l || cnt[x] < r || x === lo)) cand.push([x, cnt[x]]);
   }
-  if (bestX < 0 || bestV > 0.12 * h) return [c];
-  var A = { x0: c.x0, y0: c.y0, x1: bestX, y1: c.y1, area: 0 }, B = { x0: bestX + 1, y0: c.y0, x1: c.x1, y1: c.y1, area: 0 };
-  if (A.x1 - A.x0 < 3 || B.x1 - B.x0 < 3) return [c];
-  return splitWide(A, lineH, W, ink).concat(splitWide(B, lineH, W, ink));
+  cand.sort(function (a, b) { return a[1] - b[1]; });
+  var pick = [];
+  cand.forEach(function (c) {
+    if (pick.length >= 5) return;
+    for (var i = 0; i < pick.length; i++) if (Math.abs(pick[i] - c[0]) < 0.22 * lh) return;
+    pick.push(c[0]);
+  });
+  pick.sort(function (a, b) { return a - b; });
+  return pick.map(function (c) { return p.x0 + c; });
 }
 
-function assemble(ink, W, H) {
-  var comps = components(ink, W, H);
-  if (!comps.length) return { text: '', glyphs: [], lines: [], ok: false, digits: 0, unknown: 0, conf: 0, note: 'empty' };
+function segmentLine(parts, lh, top, ctx) {
+  var lab = ctx.lab, W = ctx.W, atoms = [];
+  parts.sort(function (a, b) { return a.x0 - b.x0; });
+  parts.forEach(function (p, bi) {
+    p.set = {};
+    p.ids.forEach(function (id) { p.set[id] = 1; });
+    var w = p.x1 - p.x0 + 1, h = p.y1 - p.y0 + 1;
+    var cuts = (w > 0.8 * lh && h > 0.5 * lh) ? cutCols(p, lh, lab, W) : [];
+    var xs = [p.x0], i;
+    cuts.forEach(function (c) { xs.push(c + 1); });
+    xs.push(p.x1 + 1);
+    for (i = 0; i + 1 < xs.length; i++) {
+      var ax0 = xs[i], ax1 = xs[i + 1] - 1, y0 = 1e9, y1 = -1, x, y;
+      for (x = ax0; x <= ax1; x++) for (y = p.y0; y <= p.y1; y++) if (inSet(p.set, lab[y * W + x])) { if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (y1 < 0) continue;
+      atoms.push({ set: p.set, ids: p.ids, x0: ax0, x1: ax1, y0: y0, y1: y1, blob: bi, part: xs.length > 2 });
+    }
+  });
+  var n = atoms.length, memo = {};
+  function hyp(i, j) {
+    var key = i * 64 + j;
+    if (memo[key]) return memo[key];
+    var set = {}, x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1, k;
+    for (k = i; k <= j; k++) {
+      var a = atoms[k];
+      for (var id in a.set) set[id] = 1;
+      if (a.x0 < x0) x0 = a.x0; if (a.x1 > x1) x1 = a.x1;
+      if (a.y0 < y0) y0 = a.y0; if (a.y1 > y1) y1 = a.y1;
+    }
+    var w = x1 - x0 + 1, h = y1 - y0 + 1, m = new Uint8Array(w * h), x, y;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (inSet(set, lab[(y0 + y) * W + x0 + x])) m[y * w + x] = 1;
+    var rel = ((y0 + y1) / 2 - top) / lh;
+    var r = preRule(m, w, h, rel, lh);
+    if (!r && j - i === 2 && w >= 0.8 * h && w <= 1.7 * h) {        /* علامة النسبة %: حلقتين وشرطة مايلة بينهم */
+      var A = atoms[i], B = atoms[j], ringOf = function (at) {
+        var aw = at.x1 - at.x0 + 1, ah = at.y1 - at.y0 + 1, am = new Uint8Array(aw * ah), xx, yy;
+        for (yy = 0; yy < ah; yy++) for (xx = 0; xx < aw; xx++) if (inSet(at.set, lab[(at.y0 + yy) * W + at.x0 + xx])) am[yy * aw + xx] = 1;
+        return holeCount(am, aw, ah) > 0 && ah < 0.8 * h && aw < 0.6 * w;
+      };
+      if (ringOf(A) && ringOf(B) && A.y0 <= y0 + 0.15 * h && B.y1 >= y1 - 0.15 * h) r = { ch: '%', conf: 0.9, score: 1.2, alts: [], tab: {}, pct: true };
+    }
+    if (!r) {
+      var hr = h / lh;
+      r = decide(scoreGlyph(m, w, h, hr));
+      r.sc2 = null;
+    }
+    var partial = false;
+    for (k = i; k <= j; k++) if (atoms[k].part) partial = true;
+    if (partial && !r.pct && ((r.ch && '()/%+-×÷='.indexOf(r.ch) >= 0) || (h < 0.6 * lh && r.ch !== '.' && r.ch !== ','))) { r = { ch: '?', conf: 0, score: 0.3, alts: [], tab: r.tab }; }
+    if (partial && !r.pct && r.ch !== '?' && (r.score || 0) < 0.9) { r.conf = Math.min(r.conf, 0.4); }   /* شكل متقسّم بدرجة مش عالية: يتعلّم مشكوك فيه */
+    var out = { partial: partial, r: r, x0: x0, y0: y0, x1: x1, y1: y1, w: w, h: h, rel: rel, ok: true };
+    memo[key] = out;
+    return out;
+  }
+  var V = [0], from = [-1], j, k, TAU = 0.55;
+  for (j = 1; j <= n; j++) {
+    var bestV = -1e9, bestK = j - 1;
+    for (k = j - 1; k >= 0 && j - k <= 4; k--) {
+      if (k < j - 1) {                                    /* دمج: لازم متجاورين ومجموع العرض معقول */
+        var a = atoms[k + (j - 1 - k)], gapOk = true, q;
+        for (q = k; q < j - 1; q++) if (atoms[q + 1].x0 - atoms[q].x1 - 1 > 0.12 * lh) gapOk = false;
+        if (!gapOk) break;
+        if (atoms[j - 1].x1 - atoms[k].x0 + 1 > 1.35 * lh) break;
+      }
+      var hy = hyp(k, j - 1);
+      var s = hy.r.score || 0, gain = (hy.r.ch === '?' ? Math.min(s, 0.5) : s) - TAU;
+      if (k < j - 1) gain -= 0.03;
+      if (hy.partial) gain -= 0.18;                       /* الفصل جوّه شكل واحد محتاج دليل أقوى */                        /* تفضيل الأشكال المنفصلة لو الدرجة قريبة */
+      if (V[k] + gain > bestV) { bestV = V[k] + gain; bestK = k; }
+    }
+    V[j] = bestV; from[j] = bestK;
+  }
+  var res = [];
+  for (j = n; j > 0; j = from[j]) res.push(hyp(from[j], j - 1));
+  res.reverse();
+  return res;
+}
 
-  var hs = comps.filter(function (c) { return c.area >= 12; }).map(function (c) { return c.y1 - c.y0 + 1; });
-  var medH = median(hs) || 0;
+function assemble(ink, W, H, comps0) {
+  var comps = comps0, lab = comps0.lab;
+  if (!comps.length) return { text: '', glyphs: [], lines: [], ok: false, digits: 0, unknown: 0, conf: 0, note: 'empty' };
+  comps.forEach(function (c, i) { c.ids = [i + 1]; });
+
+  var hs = comps.filter(function (c) { return c.area >= 12; }).map(function (c) { return c.y1 - c.y0 + 1; }).sort(function (a, b) { return a - b; });
+  var h90 = hs[Math.floor(hs.length * 0.9)] || 0;
+  var medH = median(hs.filter(function (x) { return x >= 0.5 * h90; })) || 0;
   if (medH < 10) return { text: '', glyphs: [], lines: [], ok: false, digits: 0, unknown: 0, conf: 0, note: 'small' };
 
   comps = comps.filter(function (c) {
     var w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1;
     if (c.area < 4) return false;
     if (h < 0.10 * medH && w < 0.10 * medH) return false;      /* ذرة تراب */
-    if (w > 0.95 * W) return false;                             /* خط أو إطار */
+    if (w > 0.95 * W || h > 0.95 * H) return false;             /* خط أو إطار */
+    if (Math.min(w, h) < 0.2 * medH && Math.max(w, h) > 2.5 * medH) return false;   /* خط جدول */
+    if (h > 4 * medH || w > 8 * medH) return false;
     return true;
   });
   if (!comps.length) return { text: '', glyphs: [], lines: [], ok: false, digits: 0, unknown: 0, conf: 0, note: 'empty' };
 
-  var lines = groupLines(comps, medH), outLines = [], glyphs = [], tokens = [], total = 0, unknown = 0, digits = 0, confSum = 0, soFar = '';
+  /* نقطة جوّه شكل تاني (زي نقطة الصفر في الخطوط الأحادية) تتضم له */
+  var kept = [];
+  comps.forEach(function (b) {
+    for (var i = 0; i < comps.length; i++) {
+      var a = comps[i];
+      if (a === b || a.area <= b.area) continue;
+      if (a.x0 <= b.x0 && a.x1 >= b.x1 && a.y0 <= b.y0 && a.y1 >= b.y1 && (a.y1 - a.y0) < 1.6 * medH && (a.x1 - a.x0) < 1.4 * medH) {
+        a.ids = a.ids.concat(b.ids); a.area += b.area; return;
+      }
+    }
+    kept.push(b);
+  });
+  comps = kept;
+
+  var lines = groupLines(comps, medH);
+  /* فاصلة نازلة تحت السطر ممكن تتفصل في سطر لوحدها: نرجّعها لسطرها */
+  lines.sort(function (a, b) { return (a.y1 - a.y0) - (b.y1 - b.y0); });
+  for (var li = 0; li < lines.length; li++) {
+    var sm = lines[li], smH = sm.y1 - sm.y0 + 1, host = null;
+    for (var lj = lines.length - 1; lj > li; lj--) {
+      var hl = lines[lj], hH = hl.y1 - hl.y0 + 1, hx0 = 1e9, hx1 = -1;
+      hl.c.forEach(function (c) { if (c.x0 < hx0) hx0 = c.x0; if (c.x1 > hx1) hx1 = c.x1; });
+      var sx0 = 1e9, sx1 = -1;
+      sm.c.forEach(function (c) { if (c.x0 < sx0) sx0 = c.x0; if (c.x1 > sx1) sx1 = c.x1; });
+      if (smH < 0.5 * hH && sm.cy > hl.y0 + 0.5 * hH && sm.cy < hl.y1 + 0.5 * hH && sx0 >= hx0 && sx1 <= hx1) { host = hl; break; }
+    }
+    if (host) {
+      host.c = host.c.concat(sm.c);
+      host.y1 = Math.max(host.y1, sm.y1); host.y0 = Math.min(host.y0, sm.y0); host.cy = (host.y0 + host.y1) / 2;
+      lines.splice(li, 1); li--;
+    }
+  }
+  lines.sort(function (a, b) { return a.cy - b.cy; });
+  var outLines = [], glyphs = [], tokens = [], total = 0, unknown = 0, digits = 0, confSum = 0, soFar = '';
+  var ctx = { lab: lab, W: W };
+  var isD = function (ch) { return /[0-9٠-٩]/.test(ch); };
 
   lines.forEach(function (ln) {
     var parts = mergeParts(ln.c.slice(), medH);
-    var lh = median(parts.map(function (c) { return c.y1 - c.y0 + 1; })) || medH;
+    var hsL = parts.map(function (c) { return c.y1 - c.y0 + 1; }).sort(function (a, b) { return a - b; });
+    var hmax = hsL[Math.floor(hsL.length * 0.9)] || hsL[hsL.length - 1];
+    var lh = median(hsL.filter(function (x) { return x >= 0.8 * hmax; })) || medH;
     var top = ln.y0;
-    var pieces = [];
-    parts.forEach(function (c) { pieces = pieces.concat(splitWide(c, lh, W, ink)); });
-    pieces.sort(function (a, b) { return a.x0 - b.x0; });
 
-    var items = [];
-    pieces.forEach(function (c) {
-      var w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1;
-      var box = { x0: c.x0, y0: c.y0, w: w, h: h };
-      var r = preRule(c, lh, top, ink, W);
-      if (!r) {
-        var bm = gridOf(function (x, y) { return ink[y * W + x] === 1; }, box, G);
-        r = classify(bm, Math.log(w / h), h / lh);
-      }
+    var segs = segmentLine(parts, lh, top, ctx), items = [];
+    segs.forEach(function (sg) {
+      var c = { x0: sg.x0, y0: sg.y0, x1: sg.x1, y1: sg.y1 };
+      var r = sg.r;
       /* حروف صغيرة أو أشكال مش مطبوعة بوضوح: ما نخمّنش رقم */
-      if (/[0-9٠-٩]/.test(r.ch) && h / lh >= 0.55 && h / lh < 0.86 && (r.score || 0) < 0.86) { r.ch = '?'; r.conf = 0; }
-      items.push({ c: c, r: r, w: w, h: h, rel: ((c.y0 + c.y1) / 2 - top) / lh });
+      var shortD = /[0-9٠-٩]/.test(r.ch) && sg.h / lh >= 0.55 && sg.h / lh < 0.85;
+      if (shortD && r.ch !== '٥' && r.ch !== '0') { r.ch = '?'; r.conf = 0; shortD = false; }
+      items.push({ c: c, r: r, w: sg.w, h: sg.h, rel: sg.rel, shortD: shortD });
     });
 
-    /* سياق السطر: عربي ولا إنجليزي؟ بيحل التباس ٠/0 و ٥/0 */
-    var arN = 0, laN = 0;
+    /* سياق السطر: عربي ولا إنجليزي؟ بيحل التباس ٠/0 و ٥/0 و 9/٩ */
+    var vA = 0, vL = 0;
     items.forEach(function (it) {
-      if (/[٠-٩]/.test(it.r.ch) && it.r.ch !== '٥') arN++;
-      else if (/[0-9]/.test(it.r.ch) && it.r.ch !== '0') laN++;
+      var ch = it.r.ch, tab = it.r.tab;
+      if (!tab || !isD(ch) || PARTNER[ch]) return;
+      if (isArabicDigit(ch)) vA += it.r.conf + 0.2; else vL += it.r.conf + 0.2;
     });
-    var arLine = arN > laN;
+    var arLine = vA > vL;
+    var decided = vA !== vL;
+    items.forEach(function (it) {
+      var ch = it.r.ch, tab = it.r.tab;
+      if (!tab || !PARTNER[ch] || ch === '?') return;
+      var want = decided ? (arLine ? PARTNER[ch] in tab && isArabicDigit(PARTNER[ch]) ? PARTNER[ch] : ch : (isArabicDigit(ch) ? PARTNER[ch] : ch)) : (ch === '٥' || ch === '٩' ? PARTNER[ch] : ch);
+      if (!decided && (ch === '٥' || ch === '٩') && (tab[ch] - tab[PARTNER[ch]]) > 0.04) want = ch;
+      if (decided && tab[ch] - tab[want] > 0.06) want = ch;    /* الفرق كبير: صدّق الشكل */
+      if (want !== ch) { it.r.alts = [ch].concat(it.r.alts || []).slice(0, 3); it.r.ch = want; }
+    });
+    items.forEach(function (it, idx) {
+      if (!it.shortD) return;                      /* ٥ أقصر من الباقي: مقبولة بس جنب رقم عربي */
+      var L = items[idx - 1], R = items[idx + 1];
+      var nb = function (n) { return n && isArabicDigit(n.r.ch) && n.r.ch !== '٥' && n.r.ch !== '٠'; };
+      if (!(it.r.ch === '٥' && (nb(L) || nb(R) || (L && L.r.ch === '٥' && !L.shortD) || (R && R.r.ch === '٥' && !R.shortD)))) { it.r.ch = '?'; it.r.conf = 0; }
+    });
     items.forEach(function (it) {
       var ch = it.r.ch;
-      if (ch === '0' || ch === '٥') {
-        ch = arLine ? '٥' : '0';
-        if (ch !== it.r.ch) { it.r.alts = [it.r.ch].concat(it.r.alts || []).slice(0, 3); it.r.ch = ch; }
-      }
       if (ch === '.' || ch === '٠') {
         /* في سطر عربي النقطة معناها صفر (٠) إلا لو نازلة تحت = فاصلة عشرية */
         ch = arLine && it.rel < 0.82 ? '٠' : '.';
@@ -395,7 +574,6 @@ function assemble(ink, W, H) {
     });
 
     /* علامات لوحدها وسط كلام مش عملية حسابية: نشيلها */
-    var isD = function (ch) { return /[0-9٠-٩]/.test(ch); };
     items.forEach(function (it, idx) {
       var ch = it.r.ch, L = items[idx - 1], R = items[idx + 1];
       if (ch === '-' || ch === '=') {
@@ -408,7 +586,7 @@ function assemble(ink, W, H) {
     /* رقم لوحده وسط حروف = غالبًا حرف متقريء غلط */
     var words = [], cur = [];
     items.forEach(function (it) {
-      if (cur.length && it.c.x0 - cur[cur.length - 1].c.x1 > 0.55 * lh) { words.push(cur); cur = []; }
+      if (cur.length && it.c.x0 - cur[cur.length - 1].c.x1 > 0.3 * lh) { words.push(cur); cur = []; }
       cur.push(it);
     });
     if (cur.length) words.push(cur);
@@ -417,6 +595,7 @@ function assemble(ink, W, H) {
       var d = 0, u = 0;
       w.forEach(function (it) { if (isD(it.r.ch)) d++; else if (it.r.ch === '?') u++; });
       if (d === 0 || d > u) return;
+      if (u >= 4 && u >= 2 * d) { w.forEach(function (it) { if (isD(it.r.ch)) { it.r.ch = '?'; it.r.conf = 0; } }); return; }
       w.forEach(function (it, i) {
         if (!isD(it.r.ch)) return;
         var L = w[i - 1], R = w[i + 1];
@@ -425,27 +604,45 @@ function assemble(ink, W, H) {
     });
 
     /* تجميع الأرقام الكاملة: 64,834,399.00 أو ١٧٬٥١١٬٠٧٢٫٣٦ كرقم واحد */
+    var gaps = [];
+    for (var gi = 1; gi < items.length; gi++) if (isD(items[gi].r.ch) && isD(items[gi - 1].r.ch)) gaps.push(Math.max(0, items[gi].c.x0 - items[gi - 1].c.x1 - 1));
+    var mg = gaps.length ? median(gaps) : 0.2 * lh;
+    var thr = Math.min(0.6 * lh, Math.max(0.36 * lh, 2.4 * mg + 0.1 * lh));
     var tcur = [], tprevX = null, tunsure = false;
+    var isSep = function (ch) { return /[.,٫٬]/.test(ch); };
     var flushTok = function () {
+      /* ما نخلّيش الفاصلة تفضل في آخر الرقم */
+      while (tcur.length && isSep(tcur[tcur.length - 1].r.ch)) tcur.pop();
+      while (tcur.length && isSep(tcur[0].r.ch) && tcur.length > 1 && !(tcur[0].r.ch === '.' && isD(tcur[1].r.ch))) tcur.shift();
+      if (tcur.length > 1 && tcur[0].r.ch === '.') {      /* نقطة بعد حرف (زي No. 7) مش فاصلة عشرية */
+        var pi = items.indexOf(tcur[0]) - 1;
+        if (pi >= 0 && items[pi].r.ch === '?') tcur.shift();
+      }
       if (tcur.length) {
         var str = tcur.map(function (it) { return it.r.ch === '?' ? '.' : it.r.ch; }).join('');
+        /* آخر فاصلة بعدها رقم أو اتنين بس = علامة عشرية مش فاصل آلاف */
+        var lm = str.match(/^(.*)[,٫٬]([0-9٠-٩]{1,2})$/);
+        if (lm && /[0-9٠-٩]/.test(lm[1])) str = lm[1] + '.' + lm[2];
         var digs = (str.match(/[0-9٠-٩]/g) || []).length;
-        if (digs >= 2 || (digs >= 1 && /[.,٫٬]/.test(str))) {
+        if (digs >= 1) {
           var mn = 1;
           tcur.forEach(function (it) { if (isD(it.r.ch) && it.r.conf < mn) mn = it.r.conf; });
           if (tunsure) mn = Math.min(mn, 0.45);   /* فيها علامة مش متأكد منها: تتعلّم كرقم مشكوك فيه */
-          tokens.push({ s: str, conf: mn, unsure: tunsure, x: tcur[0].c.x0, y: tcur[0].c.y0, h: tcur[0].h });
+          tokens.push({ s: str, conf: mn, unsure: tunsure, x: tcur[0].c.x0, y: tcur[0].c.y0, h: tcur[0].c.y1 - tcur[0].c.y0 + 1 });
         }
       }
       tcur = []; tprevX = null; tunsure = false;
     };
-    items.forEach(function (it) {
+    items.forEach(function (it, idx) {
       var ch = it.r.ch;
       /* نقطة صغيرة تحت السطر وسط أرقام = فاصلة عشرية، حتى لو مش متأكد منها */
-      var dotish = ch === '?' && (it.h / lh) < 0.40 && ((it.c.y0 + it.h / 2 - top) / lh) > 0.60;
+      var dotish = ch === '?' && (it.h / lh) < 0.40 && it.rel > 0.60;
       if (!/[0-9٠-٩.,٫٬]/.test(ch) && !dotish) { flushTok(); return; }
-      if (tcur.length && it.c.x0 - tprevX > 0.45 * lh) flushTok();
+      var gap = it.c.x0 - tprevX;
+      var lim = (isSep(ch) || (tcur.length && isSep(tcur[tcur.length - 1].r.ch))) ? Math.max(thr, 0.7 * lh) : thr;
+      if (tcur.length && gap > lim) flushTok();
       if (ch === '?') tunsure = true;
+      if (tcur.length && isD(ch) && isD(tcur[tcur.length - 1].r.ch) && gap > 2.5 * mg + 0.08 * lh) tunsure = true;   /* فجوة مش طبيعية: ممكن فاصلة ضايعة */
       tcur.push(it); tprevX = it.c.x1;
     });
     flushTok();
@@ -509,7 +706,7 @@ function readCanvas(src) {
   var ink = binarize(gray, W, H);
   var ang = estimateSkew(ink, W, H);
   if (Math.abs(ang) >= 1.2) ink = shear(ink, W, H, ang);
-  var res = assemble(ink, W, H);
+  var res = assemble(ink, W, H, components(ink, W, H));
   res.skew = ang;
   res.ms = Date.now() - t0;
   res.ink = renderInk(ink, W, H);
