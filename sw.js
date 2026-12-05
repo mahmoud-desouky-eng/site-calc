@@ -1,10 +1,10 @@
 /* عامل الخدمة: بيخزّن التطبيق كله على الجهاز، فبيشتغل من غير إنترنت نهائي.
    ما فيش أي ملف بيتحمّل من سيرفر تاني، لا محرك قراءة ولا غيره. */
-const CACHE = 'calc-v10';
+const CACHE = 'calc-v11';
 const ASSETS = ['./', './index.html', './calc.js', './glyph.js', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map(function (u) { return new Request(u, { cache: 'reload' }); }))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
