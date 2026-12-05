@@ -90,7 +90,7 @@ function estimateSkew(ink, W, H) {
 function shear(ink, W, H, ang) {
   var t = Math.tan(ang * Math.PI / 180), out = new Uint8Array(W * H), x, y;
   for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
-    var sy = Math.round(y + (x - W / 2) * t);
+    var sy = Math.round(y - (x - W / 2) * t);
     out[y * W + x] = (sy >= 0 && sy < H) ? ink[sy * W + x] : 0;
   }
   return out;
@@ -311,12 +311,14 @@ function barCountM(m, w, h) {
   }
   return cnt;
 }
-function preRule(m, w, h, rel, lh) {
+function preRule(m, w, h, rel, lh, bot) {
   if (h <= 0.45 * lh && w >= 1.5 * h) {
+    if (w < 0.2 * lh) return { ch: '?', conf: 0, score: 0.3, alts: [], skip: true };
+    if (h < 0.2 * lh && (rel > 0.82 || rel < 0.2)) return { ch: '?', conf: 0, score: 0.3, alts: [], skip: true };   /* خط جدول متقطع تحت أو فوق الأرقام: مش ناقص */
     if (barCountM(m, w, h) >= 2) return { ch: '=', conf: 0.8, score: 1, alts: ['-'] };
     return { ch: '-', conf: 0.9, score: 1, alts: ['=', '.'] };
   }
-  if (h <= 0.24 * lh) {
+  if (h <= 0.24 * lh || (h <= 0.34 * lh && w >= 0.75 * h && w <= 1.6 * h && rel > 0.62 && bot <= 1.04 && !holeCount(m, w, h))) {
     if (holeCount(m, w, h)) return { ch: '٥', conf: 0.5, score: 1, alts: ['0', '٠'] };
     return { ch: rel > 0.62 ? '.' : '٠', conf: 0.5, score: 1, alts: [rel > 0.62 ? '٠' : '.', ','] };
   }
@@ -420,7 +422,7 @@ function segmentLine(parts, lh, top, ctx) {
     var w = x1 - x0 + 1, h = y1 - y0 + 1, m = new Uint8Array(w * h), x, y;
     for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (inSet(set, lab[(y0 + y) * W + x0 + x])) m[y * w + x] = 1;
     var rel = ((y0 + y1) / 2 - top) / lh;
-    var r = preRule(m, w, h, rel, lh);
+    var r = preRule(m, w, h, rel, lh, (y1 - top) / lh);
     if (!r && j - i === 2 && w >= 0.8 * h && w <= 1.7 * h) {        /* علامة النسبة %: حلقتين وشرطة مايلة بينهم */
       var A = atoms[i], B = atoms[j], ringOf = function (at) {
         var aw = at.x1 - at.x0 + 1, ah = at.y1 - at.y0 + 1, am = new Uint8Array(aw * ah), xx, yy;
@@ -479,7 +481,7 @@ function assemble(ink, W, H, comps0) {
   comps = comps.filter(function (c) {
     var w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1;
     if (c.area < 4) return false;
-    if (h < 0.10 * medH && w < 0.10 * medH) return false;      /* ذرة تراب */
+    if (h < 0.13 * medH && w < 0.13 * medH) return false;      /* ذرة تراب */
     if (w > 0.95 * W || h > 0.95 * H) return false;             /* خط أو إطار */
     if (Math.min(w, h) < 0.2 * medH && Math.max(w, h) > 2.5 * medH) return false;   /* خط جدول */
     if (h > 4 * medH || w > 8 * medH) return false;
@@ -535,6 +537,7 @@ function assemble(ink, W, H, comps0) {
     segs.forEach(function (sg) {
       var c = { x0: sg.x0, y0: sg.y0, x1: sg.x1, y1: sg.y1 };
       var r = sg.r;
+      if (r.skip) return;
       /* حروف صغيرة أو أشكال مش مطبوعة بوضوح: ما نخمّنش رقم */
       var shortD = /[0-9٠-٩]/.test(r.ch) && sg.h / lh >= 0.55 && sg.h / lh < 0.85;
       if (shortD && r.ch !== '٥' && r.ch !== '0') { r.ch = '?'; r.conf = 0; shortD = false; }
@@ -577,7 +580,9 @@ function assemble(ink, W, H, comps0) {
     items.forEach(function (it, idx) {
       var ch = it.r.ch, L = items[idx - 1], R = items[idx + 1];
       if (ch === '-' || ch === '=') {
-        if (!(L && R && isD(L.r.ch) && isD(R.r.ch))) { it.r.ch = '?'; it.r.conf = 0; }
+        /* ناقص قبل رقم من غير رقم قبله = علامة سالب: نحتفظ بيها مع الرقم اللي بعدها */
+        if (ch === '-' && R && isD(R.r.ch) && (!(L && isD(L.r.ch)) || it.c.x0 - L.c.x1 > 0.7 * lh) && R.c.x0 - it.c.x1 < 0.9 * lh && it.r.conf >= 0.5) it.neg = true;
+        else if (!(L && R && isD(L.r.ch) && isD(R.r.ch))) { it.r.ch = '?'; it.r.conf = 0; }
       } else if (ch === '.' || ch === '٠' || ch === ',') {
         if (!((L && isD(L.r.ch)) || (R && isD(R.r.ch)))) { it.r.ch = '?'; it.r.conf = 0; }
       }
@@ -612,7 +617,7 @@ function assemble(ink, W, H, comps0) {
     var isSep = function (ch) { return /[.,٫٬]/.test(ch); };
     var flushTok = function () {
       /* ما نخلّيش الفاصلة تفضل في آخر الرقم */
-      while (tcur.length && isSep(tcur[tcur.length - 1].r.ch)) tcur.pop();
+      while (tcur.length && isSep(tcur[tcur.length - 1].r.ch)) { tcur.pop(); tunsure = true; }
       while (tcur.length && isSep(tcur[0].r.ch) && tcur.length > 1 && !(tcur[0].r.ch === '.' && isD(tcur[1].r.ch))) tcur.shift();
       if (tcur.length > 1 && tcur[0].r.ch === '.') {      /* نقطة بعد حرف (زي No. 7) مش فاصلة عشرية */
         var pi = items.indexOf(tcur[0]) - 1;
@@ -628,7 +633,21 @@ function assemble(ink, W, H, comps0) {
           var mn = 1;
           tcur.forEach(function (it) { if (isD(it.r.ch) && it.r.conf < mn) mn = it.r.conf; });
           if (tunsure) mn = Math.min(mn, 0.45);   /* فيها علامة مش متأكد منها: تتعلّم كرقم مشكوك فيه */
-          tokens.push({ s: str, conf: mn, unsure: tunsure, x: tcur[0].c.x0, y: tcur[0].c.y0, h: tcur[0].c.y1 - tcur[0].c.y0 + 1 });
+          /* جيران الرقم: حرف عربي لازق فيه = الرقم جزء من كلام (مش مبلغ)، وشرطة مش مقروءة قبله = ممكن يكون سالب */
+          var i0 = items.indexOf(tcur[0]), i1 = items.indexOf(tcur[tcur.length - 1]);
+          var NL = items[i0 - 1], NR = items[i1 + 1], inText = false, bar = false, odd = false, g2, hr2;
+          if (NL && NL.r.ch === '?') {
+            g2 = tcur[0].c.x0 - NL.c.x1; hr2 = NL.h / lh;
+            if (g2 < 0.9 * lh) { if (hr2 >= 0.4) inText = true; else odd = true; if (hr2 < 0.3 && NL.w / lh > 0.2 && NL.rel > 0.25 && NL.rel < 0.8) bar = true; }
+          }
+          if (NR && NR.r.ch === '?') {
+            g2 = NR.c.x0 - tcur[tcur.length - 1].c.x1; hr2 = NR.h / lh;
+            if (g2 < 0.9 * lh) { if (hr2 >= 0.4) inText = true; else odd = true; }
+          }
+          if (odd) mn = Math.min(mn, 0.45);   /* علامة مش مقروءة لازقة في الرقم: ممكن الرقم مقطوع */
+          if (inText) mn = Math.min(mn, 0.3);
+          if (bar) mn = Math.min(mn, 0.45);
+          tokens.push({ s: str, conf: mn, unsure: tunsure || inText || bar || odd, text: inText, neg: str.charAt(0) === '-', x: tcur[0].c.x0, y: tcur[0].c.y0, h: tcur[0].c.y1 - tcur[0].c.y0 + 1 });
         }
       }
       tcur = []; tprevX = null; tunsure = false;
@@ -637,10 +656,17 @@ function assemble(ink, W, H, comps0) {
       var ch = it.r.ch;
       /* نقطة صغيرة تحت السطر وسط أرقام = فاصلة عشرية، حتى لو مش متأكد منها */
       var dotish = ch === '?' && (it.h / lh) < 0.40 && it.rel > 0.60;
-      if (!/[0-9٠-٩.,٫٬]/.test(ch) && !dotish) { flushTok(); return; }
+      if (!/[0-9٠-٩.,٫٬]/.test(ch) && !dotish && !it.neg) { flushTok(); return; }
+      if (it.neg) flushTok();
       var gap = it.c.x0 - tprevX;
       var lim = (isSep(ch) || (tcur.length && isSep(tcur[tcur.length - 1].r.ch))) ? Math.max(thr, 0.7 * lh) : thr;
-      if (tcur.length && gap > lim) flushTok();
+      if (tcur.length === 1 && tcur[0].neg) lim = Math.max(lim, 0.9 * lh);
+      if (tcur.length && gap > lim) {
+        var closeSplit = gap <= 0.9 * lh && /[0-9٠-٩]/.test(ch) && isD(tcur[tcur.length - 1].r.ch);
+        if (closeSplit) tunsure = true;
+        flushTok();
+        if (closeSplit) { tunsure = true; if (tokens.length) { tokens[tokens.length - 1].unsure = true; tokens[tokens.length - 1].conf = Math.min(tokens[tokens.length - 1].conf, 0.45); } }
+      }
       if (ch === '?') tunsure = true;
       if (tcur.length && isD(ch) && isD(tcur[tcur.length - 1].r.ch) && gap > 2.5 * mg + 0.08 * lh) tunsure = true;   /* فجوة مش طبيعية: ممكن فاصلة ضايعة */
       tcur.push(it); tprevX = it.c.x1;
@@ -688,30 +714,105 @@ function renderInk(ink, W, H) {
 }
 
 /* ---------------- الواجهة ---------------- */
-function readCanvas(src) {
-  var t0 = Date.now();
+function prepare(src, rect) {
   var sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
-  if (!sw || !sh) return { text: '', ok: false, glyphs: [], digits: 0, unknown: 0, conf: 0, note: 'bad' };
-  var sc = 1, big = Math.max(sw, sh), maxSide = 1800, minSide = 1000;
+  if (!sw || !sh) return null;
+  var sx = 0, sy = 0, cw = sw, ch = sh;
+  if (rect && rect.w > 0 && rect.h > 0) {
+    sx = Math.max(0, Math.min(sw - 8, Math.round(rect.x * sw)));
+    sy = Math.max(0, Math.min(sh - 8, Math.round(rect.y * sh)));
+    cw = Math.max(8, Math.min(sw - sx, Math.round(rect.w * sw)));
+    ch = Math.max(8, Math.min(sh - sy, Math.round(rect.h * sh)));
+  }
+  var sc = 1, big = Math.max(cw, ch), maxSide = 1800, minSide = 1000;
   if (big > maxSide) sc = maxSide / big;
   else if (big < minSide) sc = Math.min(3, minSide / big);
-  var W = Math.max(8, Math.round(sw * sc)), H = Math.max(8, Math.round(sh * sc));
+  var W = Math.max(8, Math.round(cw * sc)), H = Math.max(8, Math.round(ch * sc));
   var c = canvas(W, H), cx = c.getContext('2d');
   cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H);
-  cx.drawImage(src, 0, 0, W, H);
+  cx.drawImage(src, sx, sy, cw, ch, 0, 0, W, H);
   var d = cx.getImageData(0, 0, W, H).data;
   var n = W * H, gray = new Float32Array(n), i;
   for (i = 0; i < n; i++) gray[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
-
   var ink = binarize(gray, W, H);
   var ang = estimateSkew(ink, W, H);
-  if (Math.abs(ang) >= 1.2) ink = shear(ink, W, H, ang);
-  var res = assemble(ink, W, H, components(ink, W, H));
-  res.skew = ang;
+  if (Math.abs(ang) >= 1.2) ink = shear(ink, W, H, ang); else ang = 0;
+  return { ink: ink, W: W, H: H, ang: ang, sw: sw, sh: sh, sx: sx, sy: sy, cw: cw, ch: ch, sc: sc };
+}
+
+function readCanvas(src, rect) {
+  var t0 = Date.now();
+  var p = prepare(src, rect);
+  if (!p) return { text: '', ok: false, glyphs: [], digits: 0, unknown: 0, conf: 0, note: 'bad' };
+  var res = assemble(p.ink, p.W, p.H, components(p.ink, p.W, p.H));
+  res.skew = p.ang;
   res.ms = Date.now() - t0;
-  res.ink = renderInk(ink, W, H);
+  res.ink = renderInk(p.ink, p.W, p.H);
   return res;
 }
 
-root.GlyphOCR = { readCanvas: readCanvas, buildTemplates: buildTemplates };
+/* تخمين عمود الأرقام: صفوف من 5 أرقام أو أكتر بنفس الارتفاع ومحاذية لبعض.
+   بيرجّع مستطيل نسبي {x,y,w,h} على الصورة الأصلية، أو null لو مش لاقي حاجة واضحة. */
+function guessRegion(src) {
+  var p = prepare(src, null);
+  if (!p) return null;
+  var comps = components(p.ink, p.W, p.H).filter(function (c) { return c.area >= 6; });
+  if (comps.length < 8) return null;
+  var hs = comps.map(function (c) { return c.y1 - c.y0 + 1; }).sort(function (a, b) { return a - b; });
+  var h90 = hs[Math.floor(hs.length * 0.9)] || 0;
+  var medH = median(hs.filter(function (x) { return x >= 0.5 * h90; })) || 0;
+  if (medH < 10) return null;
+  comps = comps.filter(function (c) {
+    var w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1;
+    return !(w > 0.95 * p.W || h > 0.95 * p.H || h > 4 * medH || w > 8 * medH || (Math.min(w, h) < 0.2 * medH && Math.max(w, h) > 2.5 * medH));
+  });
+  var lines = groupLines(comps, medH), runs = [];
+  lines.forEach(function (ln) {
+    var cs = ln.c.slice().sort(function (a, b) { return a.x0 - b.x0; });
+    var hOf = function (c) { return c.y1 - c.y0 + 1; }, wOf = function (c) { return c.x1 - c.x0 + 1; };
+    var i = 0;
+    while (i < cs.length) {
+      var h0 = hOf(cs[i]);
+      if (h0 < 0.5 * medH || wOf(cs[i]) / h0 > 1.15) { i++; continue; }
+      var run = [cs[i]], tl = [cs[i]], j = i + 1;
+      while (j < cs.length) {
+        var prev = run[run.length - 1], c = cs[j], g = c.x0 - prev.x1, hh = hOf(c);
+        var mh = median(tl.map(hOf));
+        if (g > 0.8 * mh) break;
+        if (Math.abs(hh - mh) <= 0.14 * mh && wOf(c) / hh <= 1.15) { run.push(c); tl.push(c); j++; }
+        else if (hh < 0.5 * mh) { run.push(c); j++; }
+        else break;
+      }
+      if (tl.length >= 5) {
+        var r = { x0: 1e9, y0: 1e9, x1: -1, y1: -1, n: tl.length, lh: median(tl.map(hOf)) };
+        run.forEach(function (c) { r.x0 = Math.min(r.x0, c.x0); r.x1 = Math.max(r.x1, c.x1); r.y0 = Math.min(r.y0, c.y0); r.y1 = Math.max(r.y1, c.y1); });
+        runs.push(r);
+      }
+      i = Math.max(j, i + 1);
+    }
+  });
+  if (!runs.length) return null;
+  var best = null, bestScore = -1;
+  runs.forEach(function (a) {
+    [['x1'], ['x0']].forEach(function (k) {
+      var grp = runs.filter(function (b) { return Math.abs(b[k[0]] - a[k[0]]) < 2.2 * a.lh && Math.abs(b.lh - a.lh) < 0.25 * a.lh; });
+      var sc = grp.reduce(function (t, b) { return t + b.n; }, 0);
+      if (sc > bestScore) { bestScore = sc; best = grp; }
+    });
+  });
+  var bx0 = 1e9, by0 = 1e9, bx1 = -1, by1 = -1, lh = best[0].lh;
+  var rows = runs.filter(function (b) { return Math.abs(b.lh - lh) < 0.25 * lh; });
+  if (rows.length >= best.length) best = rows;
+  best.forEach(function (b) { bx0 = Math.min(bx0, b.x0); bx1 = Math.max(bx1, b.x1); by0 = Math.min(by0, b.y0); by1 = Math.max(by1, b.y1); });
+  bx0 -= 0.7 * lh; bx1 += 0.7 * lh; by0 -= 0.6 * lh; by1 += 0.6 * lh;
+  /* رجّع الإحداثيات من الصورة المعدّلة (بعد تصحيح الميل) للصورة الأصلية */
+  var t = Math.tan(p.ang * Math.PI / 180), mid = p.W / 2;
+  var oy0 = Math.min(by0 - (bx0 - mid) * t, by0 - (bx1 - mid) * t), oy1 = Math.max(by1 - (bx0 - mid) * t, by1 - (bx1 - mid) * t);
+  var k = p.sc;
+  var rx0 = Math.max(0, bx0 / k), rx1 = Math.min(p.cw, bx1 / k), ry0 = Math.max(0, oy0 / k), ry1 = Math.min(p.ch, oy1 / k);
+  if (rx1 - rx0 < 8 || ry1 - ry0 < 8) return null;
+  return { x: (p.sx + rx0) / p.sw, y: (p.sy + ry0) / p.sh, w: (rx1 - rx0) / p.sw, h: (ry1 - ry0) / p.sh };
+}
+
+root.GlyphOCR = { readCanvas: readCanvas, guessRegion: guessRegion, buildTemplates: buildTemplates };
 })(window);
